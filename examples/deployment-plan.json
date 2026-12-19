@@ -1,0 +1,12 @@
+{
+  "plan_id": "plan:draft-small-model-001",
+  "draft_id": "draft-small-model-001",
+  "plan_revision": "policy-17:compiled",
+  "artifact_digest": "sha256:catalog-model-small-v3",
+  "profile_ref": "profile:small-model:bf16",
+  "node_ids": ["m6-local", "spark-222-29-100-59"],
+  "inference_plan_ref": null,
+  "backend_variant_ref": null,
+  "policy_revision": "policy-17",
+  "signature_ref": "sig:plan:draft-small-model-001"
+}

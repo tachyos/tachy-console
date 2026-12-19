@@ -1,0 +1,10 @@
+{
+  "approval_id": "approval-20261217-0001",
+  "proposal_id": "proposal-20261217-0001",
+  "principal": "human:operator-01",
+  "decision": "approved",
+  "reason": "provider failure is confirmed and pause is reversible",
+  "expected_version": "run-version-42",
+  "expires_at": "2026-12-17T03:00:00Z",
+  "second_approver": null
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tachyos/tachy-console/main/schema/control-proposal.v0.1.json",
+  "title": "Tachy Console Control Proposal v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["proposal_id", "principal", "subject_ref", "action", "evidence_refs", "target_version", "risk", "confidence", "expires_at", "rollback", "policy_revision"],
+  "properties": {
+    "proposal_id": {"type": "string", "minLength": 1},
+    "principal": {"type": "string", "minLength": 1},
+    "subject_ref": {"type": "string", "minLength": 1},
+    "action": {"type": "string", "minLength": 1},
+    "evidence_refs": {"type": "array", "items": {"type": "string"}},
+    "target_version": {"type": "string"},
+    "risk": {"enum": ["low", "medium", "high", "critical"]},
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "rollback": {"type": "string", "minLength": 1},
+    "warp_factor": {"type": ["number", "null"], "minimum": 0},
+    "policy_revision": {"type": "string", "minLength": 1}
+  }
+}

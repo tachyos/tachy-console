@@ -1,0 +1,13 @@
+{
+  "draft_id": "draft-small-model-001",
+  "tenant_id": "tenant-a",
+  "author": "human:operator",
+  "instruction_refs": ["doc:deployment-runbook:v1"],
+  "data_spec_refs": ["spec:token-input:v1"],
+  "model_artifact_ref": "catalog:model-small:v3",
+  "target_nodes": ["m6-local", "spark-222-29-100-59"],
+  "requested_profile": "profile:small-model:bf16",
+  "policy_revision": "policy-17",
+  "idempotency_key": "idem:draft-small-model-001",
+  "expires_at_ms": 4102444800000
+}

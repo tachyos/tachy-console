@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/console-contracts",
+  "crates/console-policy",
+  "crates/console-api",
+]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+version = "0.1.0"

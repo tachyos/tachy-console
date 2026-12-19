@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tachyos/tachy-console/main/schema/audit-event.v0.1.json",
+  "title": "Tachy Console Audit Event v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_type", "tenant_id", "principal", "occurred_at", "trace_id", "payload_digest"],
+  "properties": {
+    "event_id": {"type": "string", "minLength": 1},
+    "event_type": {"enum": ["ModelAdvice", "ControlProposal", "ContextChecked", "PolicyDecision", "HumanReview", "LoomCommand", "WarpActivation", "Completion", "UsageRecord", "AuditCorrection"]},
+    "tenant_id": {"type": "string", "minLength": 1},
+    "principal": {"type": "string", "minLength": 1},
+    "occurred_at": {"type": "string", "format": "date-time"},
+    "trace_id": {"type": "string", "minLength": 1},
+    "command_id": {"type": ["string", "null"]},
+    "proposal_id": {"type": ["string", "null"]},
+    "run_id": {"type": ["string", "null"]},
+    "run_epoch": {"type": ["integer", "null"], "minimum": 0},
+    "policy_revision": {"type": ["string", "null"]},
+    "payload_digest": {"type": "string", "minLength": 1},
+    "correction_of": {"type": ["string", "null"]}
+  }
+}

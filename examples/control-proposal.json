@@ -1,0 +1,14 @@
+{
+  "proposal_id": "proposal-20261217-0001",
+  "principal": "model-agent:ops-assistant",
+  "subject_ref": "run:run-123",
+  "action": "pause_run",
+  "evidence_refs": ["run-version-42", "failure-summary-17"],
+  "target_version": "run-version-42",
+  "risk": "medium",
+  "confidence": 0.91,
+  "expires_at": "2026-12-17T03:00:00Z",
+  "rollback": "resume run after provider health check",
+  "warp_factor": 0.98,
+  "policy_revision": "policy-17"
+}

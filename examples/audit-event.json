@@ -1,0 +1,15 @@
+{
+  "event_id": "audit-20261217-0001",
+  "event_type": "PolicyDecision",
+  "tenant_id": "tenant-a",
+  "principal": "service:console-policy",
+  "occurred_at": "2026-12-17T03:00:00Z",
+  "trace_id": "trace-20261217-0001",
+  "command_id": "cmd-20261217-0001",
+  "proposal_id": "proposal-20261217-0001",
+  "run_id": "run-123",
+  "run_epoch": 7,
+  "policy_revision": "policy-17",
+  "payload_digest": "sha256:example-policy-decision",
+  "correction_of": null
+}

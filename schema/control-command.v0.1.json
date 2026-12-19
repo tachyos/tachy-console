@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tachyos/tachy-console/main/schema/control-command.v0.1.json",
+  "title": "Tachy Console Control Command v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["command_id", "tenant_id", "principal", "subject_ref", "action", "scope", "reason", "expected_version", "idempotency_key", "expires_at", "policy_revision"],
+  "properties": {
+    "command_id": {"type": "string", "minLength": 1},
+    "tenant_id": {"type": "string", "minLength": 1},
+    "principal": {
+      "type": "object", "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": {"type": {"enum": ["human", "model_agent", "service"]}, "id": {"type": "string", "minLength": 1}}
+    },
+    "subject_ref": {"type": "string", "minLength": 1},
+    "action": {"enum": ["pause_run", "resume_run", "cancel_run", "requeue_run", "migrate_run", "quarantine_provider", "revoke_profile", "drain_cell", "emergency_stop"]},
+    "scope": {"type": "object", "additionalProperties": false, "required": ["factory_id"], "properties": {"factory_id": {"type": "string"}, "cell_id": {"type": "string"}, "resource_scope": {"type": "string"}}},
+    "requested_changes": {"type": "object"},
+    "reason": {"type": "string", "minLength": 1},
+    "expected_version": {"type": "string", "minLength": 1},
+    "idempotency_key": {"type": "string", "minLength": 1},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "approval_ref": {"type": ["string", "null"]},
+    "policy_revision": {"type": "string", "minLength": 1}
+  }
+}

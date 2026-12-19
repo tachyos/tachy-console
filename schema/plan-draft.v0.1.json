@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/tachyos/tachy-console/main/schema/plan-draft.v0.1.json",
+  "title": "Tachy Console Plan Draft v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["draft_id", "tenant_id", "author", "instruction_refs", "data_spec_refs", "model_artifact_ref", "target_nodes", "requested_profile", "policy_revision", "idempotency_key", "expires_at_ms"],
+  "properties": {
+    "draft_id": {"type": "string", "minLength": 1},
+    "tenant_id": {"type": "string", "minLength": 1},
+    "author": {"type": "string", "minLength": 1},
+    "instruction_refs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "data_spec_refs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "model_artifact_ref": {"type": "string", "minLength": 1},
+    "target_nodes": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "requested_profile": {"type": "string", "minLength": 1},
+    "policy_revision": {"type": "string", "minLength": 1},
+    "idempotency_key": {"type": "string", "minLength": 1},
+    "expires_at_ms": {"type": "integer", "minimum": 1}
+  }
+}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Tachy Console · Warp Control</title><link rel="stylesheet" href="styles.css"></head>
+<body>
+<header class="topbar"><div class="brand"><span class="mark">T</span><span>Tachy Console</span></div><div class="status"><span class="dot"></span>本地只读工作台</div></header>
+<main class="shell">
+<section class="hero"><div><p class="eyebrow">LOOM · TACHYINFER · WARP</p><h1>让任务编排清晰可审计</h1><p class="lede">用文本配置描述部署意图，查看确定性规划结果，再交由人工审批进入执行流程。</p></div><div class="principle">数据安全和性能两手都要抓，两手都要硬，数据安全和性能在我们的生态系统中永远都是第一位重要的。</div></section>
+<section class="grid">
+<article class="card editor-card"><div class="card-head"><div><span class="kicker">01 · PLAN DRAFT</span><h2>任务编排输入</h2></div><button id="format">格式化</button></div><label for="draft">PlanDraft JSON</label><textarea id="draft" spellcheck="false">{
+  "draft_id": "draft-small-model-001",
+  "tenant_id": "tenant-a",
+  "author": "human:operator",
+  "instruction_refs": ["doc:deployment-runbook:v1"],
+  "data_spec_refs": ["spec:token-input:v1"],
+  "model_artifact_ref": "catalog:model-small:v3",
+  "target_nodes": ["m6-local", "spark-222-29-100-59"],
+  "requested_profile": "profile:small-model:bf16",
+  "policy_revision": "policy-17",
+  "idempotency_key": "idem:draft-small-model-001",
+  "expires_at_ms": 4102444800000
+}</textarea><div class="actions"><button class="primary" id="validate">验证计划</button><span id="validation" class="message">等待验证</span></div><label for="prompt">本地模型问题</label><input id="prompt" value="请用两句话说明本次演示中 Console、Loom、TachyInfer 和 Warp 的职责。"><div class="actions"><button class="primary" id="generate">运行本地小模型</button><span id="model-status" class="message">模型仅限本机 Ollama</span></div><pre id="response" class="response">等待模型输出</pre></article>
+<article class="card preview-card"><div class="card-head"><div><span class="kicker">02 · DERIVED VIEW</span><h2>执行路径</h2></div><span class="badge">未提交</span></div><div class="pipeline"><div class="node"><span class="node-index">A</span><div><strong>Console</strong><small>PlanDraft + 人工监督</small></div></div><div class="connector"></div><div class="node"><span class="node-index">B</span><div><strong>Loom</strong><small>租约、硬约束、Warp Factor</small></div></div><div class="connector"></div><div class="node"><span class="node-index">C</span><div><strong>TachyInfer</strong><small>InferPlan + Provider 证据</small></div></div><div class="connector"></div><div class="node"><span class="node-index">D</span><div><strong>Warp</strong><small>Activation + fencing</small></div></div></div><div class="facts"><div><span>目标节点</span><strong id="nodes">—</strong></div><div><span>策略版本</span><strong id="policy">—</strong></div><div><span>模型主体</span><strong id="author">—</strong></div></div></article>
+</section><section class="card guardrail"><span class="shield">✦</span><div><strong>控制边界</strong><p>模型可以生成结构化提议，但不能自我批准，也不能直接访问节点 Shell、容器 socket、私钥或推理热路径。</p></div></section>
+</main><script src="app.js"></script>
+</body></html>

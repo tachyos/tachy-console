@@ -1,0 +1,447 @@
+# Tachy Console 集群运维视角架构
+
+> 文内版本 v0.4（2026-12-19）。
+
+## 核心原则
+
+**数据安全和性能两手都要抓，两手都要硬，数据安全和性能在我们的生态系统中永远都是第一位重要的。**
+
+Tachy Console 面向 Token 工厂和 Agent 工厂智算集群的运维人员。它负责观察和控制整个集群的配置、制品、节点、服务、任务、模型、Profile、Provider、性能、故障和审计。它不能成为逐 Token、逐 Decode、GPU kernel、KV 传输或 Agent 工具执行的同步依赖。
+
+## 1. 集群对象模型
+
+```text
+Cluster
+  ├── Site / Zone / Rack
+  │     └── Node
+  │           ├── Device（Metal / CUDA / CPU / ANE）
+  │           ├── NodeAgent
+  │           ├── Warp Runtime
+  │           └── Provider Adapter
+  ├── Cell
+  │     └── Factory
+  │           ├── Token Factory
+  │           └── Agent Factory
+  ├── Model Artifact
+  ├── Runtime Image
+  ├── Warp Profile
+  ├── Deployment Plan
+  ├── Loom Run / Quantum / Lease
+  ├── TachyInfer Plan / State Contract
+  └── Evidence Bundle / Audit Event
+```
+
+### Cluster
+
+集群是运维边界和资源汇总边界。它包含节点、故障域、租户范围、策略版本、可用 Provider、模型制品和服务工厂。
+
+### Node
+
+Node 是物理机或虚拟机的可调度资源单元。Node 快照必须包含节点身份、操作系统、架构、驱动、运行时、设备、统一内存或显存容量、可用空间、环境纪元、NodeAgent 版本和能力摘要。
+
+Node 快照是带时间和签名的事实。Console 展示快照，不把浏览器字段写回节点。
+
+### Cell
+
+Cell 是具有相同资源、网络、故障域或 Provider 能力的节点集合。Loom 在 Cell 内执行资源准入、租约、公平和调度。
+
+### Factory
+
+Factory 是面向业务的服务集合。它不是一个容器，也不是一台机器。
+
+Token Factory 常见服务包括：
+
+- API Gateway 和认证
+- Tokenizer
+- 请求路由和负载均衡
+- Prefill Worker
+- Decode Worker
+- KV Cache 或 Tachy Data Layer 访问
+- Batch Scheduler
+- 安全过滤和输出策略
+- Usage、SLO 和审计
+
+Agent Factory 常见服务包括：
+
+- Agent Orchestrator
+- Planner 和 Model Worker
+- Tool Gateway
+- 沙箱执行环境
+- Session、Memory 和 StateContract
+- 人工审批和升级通道
+- 外部副作用结算
+- Completion、Usage 和审计
+
+## 2. 镜像、Artifact、Profile、Bubble 的边界
+
+### Runtime Image
+
+Runtime Image 是分发和启动格式，可以是 OCI 镜像，也可以是本机原生安装包、MLX 环境、签名二进制或受控沙箱包。
+
+它包含：
+
+- 根文件系统或运行时包
+- Provider 二进制和依赖
+- CUDA、Metal 或 CPU 运行库引用
+- 启动入口
+- SBOM
+- 签名
+- 不可变 digest
+
+镜像标签不是身份。真正身份是镜像 digest、来源、签名、SBOM 和构建证明。
+
+### Model Artifact
+
+Model Artifact 是模型权重、Tokenizer、配置、量化参数、LoRA 或引擎文件。模型 Artifact 与 Runtime Image 分开管理。
+
+同一 Runtime Image 可以承载不同模型。一个模型也可能需要不同硬件的多个 Engine Artifact。
+
+### Warp Profile
+
+Warp Profile 是不可变的运行合同。它不是镜像，也不等同于容器。
+
+Profile 至少包含：
+
+- `profile_id` 和 `profile_revision`
+- Runtime Image digest 或原生 Provider 包引用
+- Model Artifact manifest digest
+- TachyInfer `InferPlan` 引用
+- `BackendVariant` 引用
+- Provider ID 和 Provider revision
+- 设备架构和运行时 ABI
+- CPU、显存、统一内存、磁盘和网络资源合同
+- 状态布局和 StateContract 引用
+- 沙箱、文件系统和网络出口策略
+- 健康检查、正确性测试和回滚策略
+- 环境纪元、策略修订和签名
+
+一个 Profile 可以引用 OCI 镜像，也可以引用 M6 原生 MLX/Metal Provider。对于同一个模型，可以有 `profile-m6-mlx`、`profile-spark-tensorrt` 和 `profile-spark-vllm` 等不同修订。
+
+### Warp Bubble
+
+Warp Bubble 是一个已经绑定 Profile、Activation、资源租约、运行纪元和 fencing token 的执行隔离单元。它是运行时实例，不是发布制品。
+
+### Warp Factor
+
+Warp Factor 是带基线、置信度、环境纪元、策略版本和有效期的调度评分。它不是 Profile 参数，也不是性能承诺。它只能在硬约束通过后参与候选排序。
+
+### Deployment Plan
+
+Deployment Plan 描述从 Artifact 准备到 Canary、健康检查、正确性测试、激活、排空和回滚的过程。它可以部署多个 Profile 和多个 Factory 服务。
+
+## 3. Console 的集群管理能力
+
+### 3.1 Fleet 视图
+
+运维人员需要一个集群总览，而不是只看单个 Run。
+
+总览至少包括：
+
+- 集群、站点、Zone、Rack、Cell
+- 节点在线、离线、维护、排空、隔离和故障状态
+- CPU、内存、统一内存、显存、磁盘、网络和功耗摘要
+- Metal、CUDA、CPU、ANE 等设备能力
+- 驱动、CUDA、Metal、MLX、Provider 和 NodeAgent 版本
+- 环境纪元和能力快照时间
+- 运行中的 Warp Bubble、服务和模型实例
+- Loom 租约、队列、积压、拒绝和迁移
+- Provider 错误率、取消率、恢复率和 Completion 延迟
+- 风险、撤回、证书和策略版本告警
+
+### 3.2 Node 管理
+
+- 注册和撤销 NodeAgent
+- 能力探测和重新探测
+- 维护、排空、恢复和重新加入
+- 版本升级和回滚
+- Provider 安装、隔离、恢复和版本切换
+- 资源配额和租户上限
+- 故障域标签管理
+- 证书轮换和节点身份状态
+- 只读日志摘要和诊断证据
+- 失联后的安全状态和重新接管
+
+Console 不直接 SSH，也不把 Docker/Podman socket 暴露给浏览器。节点动作通过签名的 NodeCommand，经 Loom/Warp 的版本、权限、租约和审计链执行。
+
+### 3.3 Loom 运维
+
+- Cell 和 Factory 调度策略
+- 队列、优先级、公平、配额和背压
+- Run、Quantum、Lease、Activation 和 run epoch
+- 迁移、暂停、恢复、取消、排空和回放
+- Warp Factor 基线、有效期和置信度
+- 陈旧决策、旧 epoch、过期租约和 fencing 拒绝
+- 控制面失联时已授权 Run 的继续或安全结束
+- 调度策略版本和变更 diff
+
+### 3.4 TachyInfer 运维
+
+- 模型图和权重制品
+- InferPlan 版本和签名
+- StateContract 和布局
+- BackendVariant 和 Provider 能力
+- 编译、预热、重编译和 Replay 计划
+- guard、数值容差和回退原因
+- vLLM、SGLang、TensorRT-LLM、TGI、DeepSpeed-FastGen 适配状态
+- M6 MLX/Metal Provider 状态
+- 推理正确性、结构化输出、取消和恢复测试
+
+### 3.5 Warp 运维
+
+- Runtime Profile 注册、审阅、签名、发布和撤回
+- Warp Bubble 生命周期
+- Provider Activation
+- 资源租约和 DeviceMemoryPool 事实
+- StateBinding 和 DataObjectRef
+- Completion、UsageRecord 和失败分类
+- 沙箱、网络出口和文件系统策略
+- 镜像 digest、原生包 digest、SBOM 和撤回
+- 节点排空、升级、回滚和故障恢复
+
+### 3.6 模型和制品管理
+
+- 模型目录和模型修订
+- 权重、Tokenizer、配置、LoRA、Engine 和 Kernel Artifact
+- 来源白名单
+- SHA-256、签名、SBOM、许可证和漏洞状态
+- 租户隔离缓存
+- 下载、断点续传、校验、预热、Canary 和回滚
+- 兼容矩阵：模型架构、量化、设备、驱动、Runtime ABI 和 Provider
+- 撤回和隔离
+- 引用计数和运行中制品保护
+
+### 3.7 Factory 业务视图
+
+Token Factory 页面要能看：
+
+- 模型服务和版本
+- Prefill/Decode 分工
+- 请求队列和连续批处理
+- TTFT、TPOT、E2E、吞吐和合格 Token
+- KV 命中、复制字节、状态数据和恢复流量
+- 灰度实例、健康检查和回滚
+
+Agent Factory 页面要能看：
+
+- Agent 版本和模板
+- Model Worker 和工具 Provider
+- Tool Intent、Lease、Outcome 和 Completion
+- 沙箱状态和外部副作用
+- Session、StateContract 和恢复点
+- 人工审批、模型建议和不确定结果
+- 成功任务、工具等待、JCT 和单位成本
+
+### 3.8 Tachy Data Layer 视图
+
+Console 需要把数据层作为集群中的独立事实源展示，不能把它隐藏在 Warp 或模型服务的“缓存命中率”字段里。运维人员至少需要看到 `DataDemand`、`DataBudget`、`DataLease`、`PlanBundle`、`TransferRequest` 和 `Completion` 的引用关系，以及以下指标。
+
+- Data-Ready Latency、排队时间、有效带宽和在飞深度
+- 数据导致的消费者空闲时间、复制字节、恢复流量和重算量
+- `actual_path`、`fallback_reason`、`data_ready_sync` 和 `release_permitted`
+- 当前环境纪元、布局指纹、租约／fencing 状态和证据新鲜度
+- 可选 `DataPerformanceCommitment` 的需求绑定、类别、有效期、校准版本、验证引用、前置条件、置信度和违约记录
+
+性能承诺页必须明确区分 `Estimate` 和 `Reservation`。Estimate 只影响 Loom 的可解释排序，Reservation 还可以作为满足 deadline 或 `max_queue_wait` 的条件门。两者都不能替代完整性、布局、消费者可见性或数据租约证据。承诺过期、签名不匹配、环境纪元漂移或实际 `Completion` 不满足前置条件时，Console 应显示为不可用或违约，并提供回退和重规划事实。
+
+### 3.9 Loom 动态性能视图
+
+Console 还需要展示 Loom 自己的动态性能感知结果，不能只显示数据层承诺。运维人员至少需要看到以下窗口化指标。
+
+- TTFT、TPOT、E2E、JCT 和 Goodput
+- Quantum 排队、租约等待、GPU 空转和 Provider 活跃度
+- p50、p95、p99、EWMA、样本数、采样窗口和置信度
+- 数据就绪时延、复制字节、重算量、恢复流量和实际路径
+- SLO 违约风险、迁移次数、预取误判、失败冷却和节点排空状态
+- Loom 动态 Warp Factor、DataPerformanceCommitment、预测误差和实际 Completion
+
+页面必须能区分前馈承诺、实时观测、预测估计和已经提交的结果。单个异常样本不能直接生成无限迁移或扩缩容，所有动态控制动作都应显示触发窗口、策略版本、滞回、冷却和回退方式。
+
+## 4. 控制面分层
+
+```text
+Web UI / Model Control API
+          │
+          ▼
+Console API Gateway
+  ├── Identity and Scope
+  ├── Query Read Model
+  ├── Command and Idempotency
+  ├── Policy and Approval
+  ├── Planner and Dry Run
+  ├── Artifact and Profile Registry
+  ├── Deployment Workflow
+  └── Audit and Evidence
+          │
+          ├── Loom Control API
+          ├── TachyInfer Planner / Provider API
+          └── Warp Node Control API
+                    │
+                    └── NodeAgent → Provider / Sandbox / Device
+```
+
+所有控制 API 都采用：
+
+- mTLS 或等价节点身份
+- 短期、受众受限令牌
+- `request_id`
+- `idempotency_key`
+- `expected_version`
+- `expires_at`
+- `tenant_scope`
+- `policy_revision`
+- `environment_epoch`
+- `trace_id`
+- 追加式审计事件
+
+UI 和模型都不能直接调用节点 Provider。Console 只调用版本化控制 API。
+
+## 5. Query 和 Command 分离
+
+### Query
+
+Query 读取物化视图，展示带时间、新鲜度、版本和来源的摘要。它不能同步扫描 Provider 热状态，也不能返回 GPU 指针、长期密钥、原始敏感正文或节点私有路径。
+
+### Command
+
+Command 通过异步工作流执行：
+
+```text
+提出
+  → 身份和范围
+  → 目标版本
+  → 能力和资源
+  → 策略和风险
+  → 人工审批
+  → Loom 命令
+  → Warp 执行
+  → 结果验证
+  → Evidence Bundle
+```
+
+高风险、跨租户、权限变化、网络出口、Profile 撤回、模型激活和不可逆外部副作用默认需要人工审批。关键动作需要双人审批。
+
+## 6. 设计改进
+
+### 6.1 把 Cluster Registry 设为独立权威
+
+节点、设备、能力、版本和环境纪元不能分散在 UI、Loom 和 Warp 的临时结构中。新增 Cluster Registry，负责事实版本和能力快照。
+
+Loom 使用快照进行调度。Warp 在激活前重新验证。Console 展示物化视图。
+
+### 6.2 把 Profile Registry 与 Image Registry 分开
+
+Image Registry 解决分发和供应链。Profile Registry 解决执行合同。两者通过 digest 引用关联，不能相互替代。
+
+### 6.3 把 Deployment Workflow 作为一等对象
+
+模型部署不是一次 API 调用，而是可暂停、重试、回滚、审计和人工批准的工作流。每个阶段必须产生事实事件。
+
+### 6.4 让 NodeAgent 成为唯一节点写入口
+
+Console、模型和 Loom 不直接执行节点 Shell。NodeAgent 接收签名的、有限动作集合的 NodeCommand，并通过 Warp 验证 Activation、资源和 fencing。
+
+### 6.5 Provider RPC 采用统一生命周期协议
+
+所有 Provider 至少实现：
+
+```text
+probe
+prepare
+start
+health
+submit
+stream
+cancel
+checkpoint
+drain
+stop
+release
+```
+
+每个 RPC 都携带 Run、Activation、Quantum、租户、StateContract、Profile revision、Provider revision 和幂等键。
+
+### 6.6 本机与生产使用同一合同
+
+本机可以使用单进程 EventStore、localhost mTLS 豁免配置和本机 Ollama/MLX Provider。生产环境替换为持久化事件总线、真实身份、NodeAgent 和远程 Provider，但请求和证据合同保持一致。
+
+## 7. 能力分级
+
+| 级别 | 能力 | 允许动作 |
+|---|---|---|
+| L0 | 只读观察 | 查看快照、指标、事件和审计 |
+| L1 | 本机开发 | 启动本机服务、模拟节点、运行测试 |
+| L2 | 受控运维 | 提交计划、Stage 制品、Canary、排空 |
+| L3 | 生产变更 | 激活、迁移、回滚、Provider 隔离 |
+| L4 | 紧急安全 | 紧急停止、隔离租户、撤回 Profile |
+
+模型默认 L0，经过授权可生成 L1/L2 提议，不能直接执行 L3/L4。
+
+## 8. 本机可完成与必须外部验证的部分
+
+本机可以完成：
+
+- Loom HTTP 控制服务和本机事件存储
+- TachyInfer Provider RPC 和本地 Adapter
+- Warp HTTP Node Control 服务
+- Cluster Registry 和 NodeAgent 模拟器
+- Console 集群读模型和命令流
+- Ollama Provider 的真实请求、取消、审计和回放
+- MLX/Metal Provider 的 sidecar 适配
+- Profile、Image、Artifact 和 DeploymentPlan 注册
+- 端到端本机合同、故障注入和回滚测试
+
+需要实机或外部环境验证：
+
+- Spark 上的 CUDA、TensorRT-LLM、vLLM、SGLang 性能
+- 多节点网络、证书、故障域和真正迁移
+- GPU reset、Provider 崩溃和显存压力
+- 生产身份、HA、审计持久化和权限联邦
+- M6 直接 Metal kernel 和统一内存性能
+
+## 9. 安全和性能闸门
+
+- Data Layer 性能承诺按 `Estimate` 和 `Reservation` 分层，二者都必须有需求、布局、环境纪元、证据、签名、校准和有效期
+- 过期或漂移的可选承诺从调度排序中移除，明确要求的 Reservation 失效时只能拒绝、回退或重规划
+- Console 读取承诺和 Completion 的物化视图，不在 GPU、KV 传输、逐 Token 或 Agent 工具热路径同步请求数据层
+- 原始 Data-Ready、复制、带宽、恢复和队列观测与校准 penalty 分开保存，便于端到端归因和性能回归审计
+- Console 必须分别展示静态基线、仅 Loom 反馈、仅 Data Layer 承诺和联合控制的实验结果，禁止把两者收益混成单一未经验证的性能数字
+
+在所有集群运维功能中，必须先通过：
+
+- 身份和租户范围
+- Profile、Image、Artifact digest 和签名
+- 环境纪元和策略修订
+- 资源和 StateContract
+- 健康、正确性和回退
+- 审计和人工审批
+
+之后才允许比较和优化：
+
+- TTFT、TPOT、E2E、JCT
+- 吞吐和合格 Token
+- GPU、Metal、ANE、CPU 和统一内存利用率
+- KV 命中、复制字节、恢复流量
+- 能耗、成本和尾延迟
+
+## 10. 设计结论
+
+Tachy Console 不应只是一个 Run 列表或模型部署按钮。它应当成为集群运维控制台和业务工厂控制面，统一观察和管理：
+
+```text
+节点
+  → Provider
+    → Image / Artifact
+      → Warp Profile
+        → Warp Bubble
+          → Loom Run / Quantum
+            → Token Factory / Agent Factory
+```
+
+每一层有独立身份、版本、证据和回退边界。Console 负责把这些事实呈现为运维人员可以理解和操作的集群视图，同时把所有写操作送入确定性策略和审计链。
+
+## 更改记录
+
+- v0.3（2026-12-19）：增加 Tachy Data Layer 视图、`DataPerformanceCommitment` 的 Estimate/Reservation 语义、违约事实和端到端归因闸门。
+- v0.4（2026-12-19）：增加 Loom 动态性能窗口、预测误差、控制动作防抖和四路性能对照视图。
+- v0.2（2026-12-19）：补充集群运维对象、模型制品、Runtime Image、Warp Profile、Warp Bubble 和集群控制能力。
+- v0.1（2026-12-19）：建立 Tachy Console 面向 Token 工厂和 Agent 工厂运维人员的集群视角。
