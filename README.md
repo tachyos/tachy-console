@@ -60,6 +60,12 @@ python3 tools/check_design.py
 cargo test --workspace --locked
 ```
 
+## 开源策略与许可
+
+本仓库依据 Apache License 2.0 开源，完整条款见 `LICENSE`。
+
+我们保留调整、修改开源策略和许可条款的权利。调整后的策略和条款适用于其公布后的版本；既有版本仍以发布时附带的许可条款为准。
+
 ## 版本记录
 
 - v0.6（2026-12-19）：增加集群运维视角、Cluster/Node/Factory 对象、Runtime Image 与 Warp Profile 边界、C8-C12 下一阶段服务化计划。
