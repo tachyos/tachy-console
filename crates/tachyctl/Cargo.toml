@@ -1,0 +1,12 @@
+[package]
+name = "tachyctl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tachyctl"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1.0"

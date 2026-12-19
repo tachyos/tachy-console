@@ -28,4 +28,10 @@
 6. Review，风险、人工审批、双人审批和执行证据
 7. Timeline，命令、审计、版本和可重放事实
 
+当前本机 Web demo 已提供 Fleet、Catalog、Plan Studio 和 Runs & Evidence 四个
+可查看区域。它通过 `tools/demo_server.py` 读取 7311、7312、7313 和 7315 的
+安全控制面投影，并在 Placement Preview 中把未知的 Spark 占用作为阻断条件。
+这些投影不等同于生产 Read Model。真实节点管理、部署激活、排空、升级、撤回
+和审计查询仍需要 NodeAgent、身份认证、持久化事件和 Command API。
+
 模型和人工使用同一个版本化 API 和策略链。模型可以提交计划草案和审批请求，不能自行批准、扩大能力、改变来源白名单或绕过制品验证。

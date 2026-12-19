@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod artifact;
+pub mod read_model;
 
 use tachy_console_contracts::{ContractError, DeploymentPlan, PlanDraft};
 

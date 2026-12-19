@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "tachy://schema/node-enrollment-request.v0.1",
+  "title": "Tachy Node Enrollment Request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["cluster_id", "node_id", "nonce", "capabilities", "token_proof", "request_version"],
+  "properties": {
+    "cluster_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "node_id": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._-]+$"},
+    "nonce": {"type": "string", "minLength": 16, "maxLength": 128},
+    "capabilities": {"type": "object"},
+    "token_proof": {"type": "string", "pattern": "^sha256:[a-f0-9]{64}$"},
+    "request_version": {"const": "tachy-node-enrollment.v0.1"}
+  }
+}

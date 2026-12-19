@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OLLAMA_BIN="${OLLAMA_BIN:-/opt/homebrew/opt/ollama/bin/ollama}"
-PORT="${TACHY_DEMO_PORT:-4173}"
+PORT="${TACHY_DEMO_PORT:-7316}"
 
 if [[ ! -x "$OLLAMA_BIN" ]]; then
   echo "Ollama is not installed at $OLLAMA_BIN" >&2

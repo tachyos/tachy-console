@@ -6,7 +6,7 @@
 
 **数据安全和性能两手都要抓，两手都要硬，数据安全和性能在我们的生态系统中永远都是第一位重要的。**
 
-## C0 合同
+## C0 契约
 
 - ControlCommand、ControlProposal、ApprovalDecision、ModelAdvice 和 AuditEvent Schema 往返，并检查每个示例的必填字段
 - 版本、幂等、过期和目标版本检查
@@ -82,12 +82,12 @@
 - 所有性能结论必须同时记录安全事件、失败、拒绝和不确定副作用。
 - ArtifactManifest 必须在计划编译前通过来源白名单、内容摘要、签名信任、SBOM、许可证、租户范围和撤回校验。控制面测试不得把校验切片写成已完成模型下载服务。
 - 任何未经签名、摘要或能力验证的模型制品都不能激活。
-- vLLM、SGLang、TensorRT-LLM、TGI 和 DeepSpeed-FastGen 只能作为经过 TachyInfer 合同验证的 Provider，不能由 UI 或模型直接选择后绕过 Loom 和 Warp 的准入。
+- vLLM、SGLang、TensorRT-LLM、TGI 和 DeepSpeed-FastGen 只能作为经过 TachyInfer 契约验证的 Provider，不能由 UI 或模型直接选择后绕过 Loom 和 Warp 的准入。
 
 ## 更改记录
 
 - v0.3（2026-12-18）：加入 TachyInfer Provider 选择和推理框架准入验证门。
-- v0.4（2026-12-18）：加入静态文本优先工作台、PlanDraft/DeploymentPlan 合同和 UI 不直连节点的验证门。
+- v0.4（2026-12-18）：加入静态文本优先工作台、PlanDraft/DeploymentPlan 契约和 UI 不直连节点的验证门。
 
 - v0.2（2026-12-18）：加入 C6 模型部署、Artifact Service、M6/Spark Provider、文本优先工作台和北大红视觉验收门。
-- v0.1（2026-12-17）：建立 Console 的合同、人工审批、模型控制和生产验收路线。
+- v0.1（2026-12-17）：建立 Console 的契约、人工审批、模型控制和生产验收路线。

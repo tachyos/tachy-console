@@ -1,12 +1,32 @@
 # Tachy Console Control API
 
-> 文内版本 **v0.4**（2026-12-19）。
+> 文内版本 **v0.5**（2026-12-19）。
 
 ## 核心规则
 
 **数据安全和性能两手都要抓，两手都要硬，数据安全和性能在我们的生态系统中永远都是第一位重要的。**
 
 Query API 读取物化视图。Command API 异步、幂等、版本化、可过期、可撤销并且可审计。没有 API 调用可以直接取得 Warp Provider、GPU、节点 Shell、Docker socket 或 Podman socket。
+
+## CLI 边界
+
+集群运维 CLI 的权威入口是 Console，命令名为 `tachyctl`。它和 Web UI、模型控制接口共享同一套 Query API、Command API、策略、审批、审计和 Evidence Bundle。CLI 不直接连接 `tachy-control`、Loom、Warp、NodeAgent、Docker、Podman、GPU 或数据层热路径。
+
+当前本机实现只开放安全只读和预检命令：
+
+```text
+tachyctl cluster list
+tachyctl node list
+tachyctl health
+tachyctl verify ports
+tachyctl verify preflight
+```
+
+`tachyctl verify preflight` 在生产身份、租户隔离、持久化幂等 Command Store、真实 Completion 和回滚工作流未接通时返回 `blocked`，并将 `performance_comparison_allowed` 设为 `false`。它不会把参考服务或演示投影报告为生产集群控制器。
+
+后续写命令仍须通过统一 `ControlCommand` 信封。写入开放顺序是节点注册、维护和排空、制品 staging、Profile 发布、DeploymentPlan 激活、Factory 变更、Run 控制和回滚。每一阶段都必须先通过数据安全、权限、租户、计算正确性、版本、幂等、端口、纪元、fencing、Completion 和回滚闸门。
+
+`tachy-control` 另行保留只读诊断定位。它导出数据层拓扑、目录、热度、SLO 和健康事实，不提供集群管理写命令。Console 的 `ControlFactAdapter` 负责消费 `tachy-control` gRPC/Prometheus 快照，保存来源、版本、`stale`、`partial`、`environment_epoch` 和 `freshness` 后再投影给 Web、CLI 和模型。
 
 ## Query API
 

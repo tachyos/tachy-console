@@ -124,7 +124,7 @@ M6 使用原生 Metal、MLX、Core ML 或经验证的 CPU 路径。模型部署�
 
 Spark 使用原生 CUDA、TensorRT 或 TensorRT-LLM Provider。当前已探测到 Spark 的 CUDA 编译器位于 `/usr/local/cuda/bin/nvcc`，版本为 13.0.88。节点 Agent 必须在每次安装和启动时重新探测 `nvcc`、驱动、运行库、架构、Docker NVIDIA Runtime 和内存事实。`PATH` 中没有 `nvcc` 不能被当作 CUDA 不可用，探测器使用绝对路径并记录版本和文件摘要。
 
-Docker/NVIDIA Runtime 作为 Spark 的兼容部署适配器。Warp 仍然拥有 Activation、租约、fencing、资源结算和回滚权威。控制台不连接 Docker socket，节点 Agent 通过受控的本地接口执行已签名的部署合同。
+Docker/NVIDIA Runtime 作为 Spark 的兼容部署适配器。Warp 仍然拥有 Activation、租约、fencing、资源结算和回滚权威。控制台不连接 Docker socket，节点 Agent 通过受控的本地接口执行已签名的部署契约。
 
 ## 5. 文档与数据规范驱动的工作台
 
@@ -214,3 +214,4 @@ GET  /v1/deployment-plans/{plan_revision}/evidence
 - UI 的图形、表单和文本始终保持可逆同步，导出的文本可以在无 UI 环境中重放。
 - 控制台、模型 Worker、Artifact Service 或审计投影故障不阻塞已授权的 Warp Bubble。
 - 部署测试同时记录正确性、TTFT、TPOT、E2E、内存压力、复制字节、失败、拒绝和回滚。
+

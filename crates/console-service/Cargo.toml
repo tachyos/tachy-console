@@ -1,0 +1,15 @@
+[package]
+name = "tachy-console-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tachy-console-service"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1.0"
+sha2 = "0.10"
+tachy-console-contracts = { path = "../console-contracts" }
+tachy-console-api = { path = "../console-api" }

@@ -4,6 +4,9 @@ members = [
   "crates/console-contracts",
   "crates/console-policy",
   "crates/console-api",
+  "crates/e2e-service",
+  "crates/console-service",
+  "crates/tachyctl",
 ]
 
 [workspace.package]

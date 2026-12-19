@@ -1,6 +1,6 @@
 # Tachy Console 与 Web 工作台开发计划
 
-> 文内版本 **v0.14**（2026-12-19）。
+> 文内版本 **v0.19**（2026-12-19）。
 
 ## 0. 核心原则
 
@@ -8,7 +8,7 @@
 
 ## 1. 开发策略
 
-跨仓合同桥接工作跟随生态 `BR1–BR6` 计划。Console 先实现引用的只读展示、迁移状态和证据关联，再提供命令操作。模型生成的配置不能绕过引用格式、租户边界、签名、环境纪元和人工审批。BR5 是 tachy-kv 数据层映射适配器，BR6 是性能与安全双门。Console 的引用展示必须遵循 Loom v0.5 与 Warp v0.3 的统一 Schema pattern，非推理 Profile 的引用在摘要视图中显示为显式 `null`，推理引用分别限制为 `tachy-infer:infer-plan` 和 `tachy-infer:backend-variant`。Loom/Warp 的 Rust 验证器拒绝旧 opaque 引用和错误属主 kind，Console 只展示验证结果，不自行重解释引用。v0.5/v0.3 是新执行合同入口，旧 Schema 只能用于兼容读取。
+跨仓契约桥接工作跟随生态 `BR1–BR6` 计划。Console 先实现引用的只读展示、迁移状态和证据关联，再提供命令操作。模型生成的配置不能绕过引用格式、租户边界、签名、环境纪元和人工审批。BR5 是 tachy-kv 数据层映射适配器，BR6 是性能与安全双门。Console 的引用展示必须遵循 Loom v0.5 与 Warp v0.3 的统一 Schema pattern，非推理 Profile 的引用在摘要视图中显示为显式 `null`，推理引用分别限制为 `tachy-infer:infer-plan` 和 `tachy-infer:backend-variant`。Loom/Warp 的 Rust 验证器拒绝旧 opaque 引用和错误属主 kind，Console 只展示验证结果，不自行重解释引用。v0.5/v0.3 是新执行契约入口，旧 Schema 只能用于兼容读取。
 
 采用纵向切片。每个切片从计划输入、确定性校验、Loom 命令、Warp 执行到审计和回滚形成闭环，再扩大模型、节点和 UI 范围。控制台使用 Rust 服务端和 TypeScript Web UI。UI 框架首选 SvelteKit，最终选择以首个无障碍和性能门为准。
 
@@ -18,7 +18,7 @@
 
 | 阶段 | 主要工作 | 出口条件 |
 |---|---|---|
-| C0 合同 | PlanDraft、ArtifactManifest、DeploymentPlan、EvidenceBundle Schema 与示例 | Schema 往返、未知字段拒绝、敏感字段扫描通过 |
+| C0 契约 | PlanDraft、ArtifactManifest、DeploymentPlan、EvidenceBundle Schema 与示例 | Schema 往返、未知字段拒绝、敏感字段扫描通过 |
 | C1 规划器 | 文档引用、模型提议、确定性 Planner、资源干运行 | 同一输入得到同一计划摘要，陈旧版本和越权计划被拒绝 |
 | C2 Artifact Service | 已完成控制面白名单来源、摘要、签名、SBOM、许可证、租户和撤回校验切片。隔离缓存和下载恢复仍待实现 | 下载中断、摘要失败、撤回和缓存并发测试通过 |
 | C3 M6 Provider | Metal/MLX/Core ML 能力探测、统一内存预算和本地模型部署 | 已完成 Warp 只读 Metal 能力探测。小模型启动、正确性、内存压力和回滚仍待 Provider 实现 |
@@ -31,6 +31,22 @@
 | C10 M6 Metal Provider | MLX/Metal/Core ML 适配、统一内存预算、模型加载、取消、流式完成和安全释放 | M6 上真实小模型由 Warp Profile 启动，内存和正确性证据可导出 |
 | C11 Spark Provider | CUDA/TensorRT/vLLM/SGLang Provider、NodeAgent 受控部署、版本矩阵和回滚 | Spark 上真实小模型通过 Profile 激活，能力漂移和 GPU reset 可安全拒绝或回退 |
 | C12 工厂运营 | Token Factory 与 Agent Factory 服务模板、灰度、扩缩容、SLO、成本、工具审批和双节点协同 | 运维人员可从 Console 完成模型部署、工厂发布、运行、测试、排空、回滚和审计 |
+| C15 GPUWorks 借鉴 | NodeAgent、能力清单、Launch Spec Catalog、Placement Preview、外部占用和调试包 | 只读快照、签名证据、过期拒绝、显存估算可解释且不授予资源 |
+| C16 扩展包治理 | Provider、Runtime、Model 扩展包的签名、兼容矩阵、冲突拒绝、原子回滚 | 未签名包、版本冲突和撤回包全部硬失败 |
+| C17 调度共存 | Kubernetes、Slurm、主机进程占用适配器和保守失联策略 | 外部占用不可伪造为 Tachy lease，未知占用禁止新激活 |
+| C18 目录与部署 | Model Artifact、NativePackage、Runtime Image、Warp Profile 的关系和编译器 | Launch Spec 只编译为 DeploymentPlan，不产生 Shell 或 runtime socket 操作 |
+| C19 生产视图 | Cluster/Node/Device/Factory/Run/Provider/Data Layer/Audit 页面 | 大集群分页、租户隔离、增量投影和敏感字段默认脱敏 |
+| C20 Console E2E | Console API、Loom、Warp、TachyInfer、KV adapter 的真实本地服务联调 | 重复命令、旧 epoch、半完成部署、服务重启和控制面断连均有可重放结果 |
+| C21 性能安全双门 | Preview 与真实激活的同轨迹对照、控制面开销和安全负向测试 | 控制面不得进入 Token/KV 热路径，任何性能结论带样本、硬件和安全证据 |
+| C22 端口与服务入口 | 7311/7312/7313/7315 端口契约、健康检查、JSON 请求校验和本机进程服务 | 端口号不含数字 4，旧引用和缺失字段返回明确 4xx，服务只监听控制面 |
+| C23 商业级 Console UI | GPUWorks 风格全局外壳、Fleet、Monitor、Compute、Models、Inference、Factories、Data Layer、Audit 和受控 AI Assistant | 页面具备列表、筛选、状态、详情层级和安全空状态，所有性能事实与安全事实可追溯 |
+| C24 Read Model 扩展 | monitor、resources、factories、data-layer、audit 的本机投影接口 | UI 不访问热路径，未知、陈旧、未观测和无权限状态分离显示 |
+| C25 Command UX | 预览、差异、幂等键、目标版本、审批和回滚的统一命令体验 | 未接入 NodeAgent、身份和持久化命令账本前，写操作保持安全禁用 |
+| C26 商业化验收 | 多租户、分页、可访问性、错误恢复、审计回放和性能预算 | 生产级身份、命令、审计和大规模数据门通过 |
+| C32 `tachyctl` CLI | Console Query/Command 的 Rust CLI，先只读和安全预检，再开放受审批写命令 | CLI 与 Web、模型共享 API 和审计链；身份、租户、幂等、Completion、回滚未通过时写命令保持禁用 |
+| C33 `tachy-control` 事实适配 | gRPC/Prometheus 事实拉取、source revision、freshness、stale、partial、environment epoch 投影到 Console Read Model | CLI、Web、模型看到同一份带来源和时效的事实；控制面失联不进入 Token/KV 热路径 |
+| C34 安全正确性闸门 | 数据安全、权限、租户、正确性、版本、幂等、端口、纪元、fencing、Completion、回滚的统一证据包 | 任一硬闸门失败时 `performance_comparison_allowed=false`，性能实验不能启动 |
+| C35 性能统计 | 从 Loom、Warp、TachyInfer、Data Layer、NodeAgent 和存储适配器异步投影性能窗口 | 先过 C34，再比较 TTFT、TPOT、E2E、JCT、Goodput、数据等待、复制、恢复、KV、回退、取消、能耗和写入磨损 |
 
 ### 数据层性能承诺专项
 
@@ -52,19 +68,32 @@ Console 的集群视图必须把 Tachy Data Layer 的标准对象和 Loom 的调
 | C14.3 | 动态控制审计 | 展示触发事实、最小驻留、滞回、冷却、迁移预算和回退动作 |
 | C14.4 | 四路性能对照 | 静态基线、仅 Loom、仅 Data Layer 承诺和联合控制使用同轨迹、同质量、同硬件比较 |
 
+### C27–C31 本轮增量
+
+| 任务 | 产出 | 当前状态 |
+|---|---|---|
+| C27 响应式控制台 | 主可视化区铺满可用空间，数据层流程、存储卡片和适配器契约视图 | 本地完成，待无障碍和大规模分页门 |
+| C28 存储适配器视图 | TachyKV、TachyFS、Mooncake、LMCache、Lustre 的标准对象映射和能力状态 | 本地只读投影完成，第三方后端仍为计划适配器 |
+| C29 模型仓库准入 | Hugging Face、ModelScope、自定义仓库的 allowlist、quarantine、manifest 和验证流程 | dry-run 接口完成，真实 Artifact Service 下载仍待实现 |
+| C30 节点注册 CLI | `tachy-node-register.py` 能力探测、脱敏请求、TLS 约束和注册预览 | 本机完成，生产 mTLS、CSR 和证书签发仍待实现 |
+| C31 Spark 能力基线 | 通过只读 SSH 记录 CUDA、GPU、驱动和架构 | 已记录 GB10、CUDA 13.0、驱动 580.159.03，尚未安装 NodeAgent |
+
 ## 3. 实施顺序
 
 1. 先完成 C0 和 C1，固定配置身份、版本和审计边界。
 2. 再完成 C2，所有后续模型部署只能使用 Artifact Service。
-3. C3 与 C4 并行开发，Provider 通过相同的 Warp 合同接入。
+3. C3 与 C4 并行开发，Provider 通过相同的 Warp 契约接入。
 4. C5 使用模拟的 Read Model 和 Command API 与后端并行开发。
 5. C6 只在两个 Provider 的最小启动、取消、恢复和回滚门通过后开展。
 6. C7 采用脱敏故障诊断案例，暂不开放生产写操作和任意联网工具。
 7. C8 先实现本机 Cluster Registry、NodeAgent mock 和持久化前的事件投影，再接真实 Loom/Warp/TachyInfer RPC。
-8. C9 使用 localhost HTTP/gRPC 与进程级故障注入，合同不因本机部署方式而改变。
+8. C9 使用 localhost HTTP/gRPC 与进程级故障注入，契约不因本机部署方式而改变。
 9. C10 优先完成 M6 Metal/MLX Provider。C11 使用 Spark 只读事实快照作为准入，真实变更通过人工确认。
 10. C12 最后开放工厂级写操作，先完成只读、dry-run、Canary 和回滚，再允许生产激活。
 11. C13 先完成数据层承诺读模型和 Loom 证据关联，再开放 Reservation 可行性门。Estimate 和 Reservation 都必须保留无承诺回退，对照实验未完成前不得写入性能提升宣传。
+12. C32 先交付只读 `tachyctl`，命令仅访问 Console Query API。`verify preflight` 必须在身份、租户、幂等、Completion 和回滚未接入时明确返回 blocked。
+13. C33 接入 `tachy-control` 只读事实，Console 只保存带来源和新鲜度的物化投影，不让 CLI 或 UI 直接绕过 Console 访问 gRPC。
+14. C34 生成安全正确性 Evidence Bundle。C35 只能消费 C34 的通过结果，不能使用静态演示数据替代真实来源。
 
 ## 4. 每阶段通用门
 
@@ -79,14 +108,26 @@ Console 的集群视图必须把 Tachy Data Layer 的标准对象和 Loom 的调
 
 本机 M6 采用原生 Apple Provider 开发。Spark `222.29.100.59` 作为 CUDA Provider 开发节点，当前探测到 `aarch64`、`/usr/local/cuda/bin/nvcc`、CUDA 13.0.88、Docker 29.2.1、cgroup v2 和 NVIDIA Container Runtime。版本与驱动发生变化时必须重新生成能力快照，不以本表替代节点证明。
 
+
+## C23 TachyAware 运维读模型
+
+接入 RouteScope、候选集摘要、硬门结果、RouteDecision、ResidencyEvidence、Completion、拒绝、回退和性能归因。只读投影带新鲜度和来源，Console 命令继续经过租户、审批、幂等、纪元和 fencing 闸门。
+
+- v0.19（2026-12-19）：增加 TachyAware 路由证据只读投影和安全正确性优先的性能比较门。
+
 ## 更改记录
 
-- v0.14（2026-12-19）：明确 Loom v0.5、Warp v0.3 为新执行合同入口，旧 Schema 仅保留兼容读取。
+- v0.14（2026-12-19）：明确 Loom v0.5、Warp v0.3 为新执行契约入口，旧 Schema 仅保留兼容读取。
 
 - v0.1（2026-12-18）：新增模型部署、文本优先编排工作台、北大红视觉体系和 M6/Spark 联合开发阶段。
-- v0.2（2026-12-18）：完成 PlanDraft/DeploymentPlan Rust 合同、确定性规划器和静态文本优先 Web 原型。真实 API、审批、Artifact Service 和双节点激活仍待后续阶段。
+- v0.2（2026-12-18）：完成 PlanDraft/DeploymentPlan Rust 契约、确定性规划器和静态文本优先 Web 原型。真实 API、审批、Artifact Service 和双节点激活仍待后续阶段。
 - v0.3（2026-12-18）：完成 ArtifactManifest 控制面验证切片，固定来源白名单、SHA-256、签名前缀、SBOM、许可证、租户和撤回负向门。隔离缓存和真实下载服务仍未实现。
 - v0.4（2026-12-19）：完成 M6 本机 Ollama `qwen2.5:0.5b` 真实推理演示网关、localhost 绑定、PlanDraft 负向校验、核心原则注入和输出审计。真实生产 API、双节点 Provider 和持久化审计仍未实现。
 - v0.5（2026-12-19）：新增 Cluster Operations 架构、Cluster/Node/Factory 运维视图、Runtime Image 与 Warp Profile 分层、C8-C12 服务化和 M6/Spark Provider 开发路线。
 - v0.6（2026-12-19）：补充 Data Layer 标准对象的集群读模型、Estimate/Reservation 性能承诺、违约回退和同轨迹性能归因专项 C13。
 - v0.8（2026-12-19）：增加 Loom 动态性能感知专项 C14，建立运行时窗口、联合视图和四路性能对照。
+- v0.15（2026-12-19）：加入 GPUWorks 借鉴评审和 C15-C21。明确 Launch Spec、Placement Preview、NodeAgent、外部调度共存、签名扩展包和 Console E2E 边界。
+- v0.16（2026-12-19）：增加 C22 端口与服务入口，统一 Console 7311、Loom 7312、Warp 7313、TachyInfer 7315，并把本机参考服务接入真实 JSON 请求校验。
+- v0.17（2026-12-19）：升级为商业级 Console UI 信息架构，增加 GPUWorks 风格全局导航、监控中心、算力资源、模型仓库、工厂、Data Layer、审计和受控 AI Assistant，并扩展本机只读 Read Model。
+- v0.18（2026-12-19）：确定 Console 归属 `tachyctl`，增加 `tachy-control` 事实适配、统一安全正确性闸门和性能比较阻断规则。
+

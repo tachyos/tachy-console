@@ -1,0 +1,15 @@
+[package]
+name = "tachy-e2e-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = "1.0"
+tachy-contract-ref = { path = "../../../tachy-common/rs/contract-ref" }
+loom-core = { path = "../../../loom-orchestrator/crates/loom-core" }
+warp-core = { path = "../../../warp-runtime/crates/warp-core" }
+tachy-infer-contracts = { path = "../../../tachy-infer/crates/tachy-infer-contracts" }
+tachy-console-contracts = { path = "../console-contracts" }
+tachy-console-api = { path = "../console-api" }
+tachy-kv-data-layer-adapter = { path = "../../../tachy-kv/adapter" }

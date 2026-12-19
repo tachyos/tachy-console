@@ -69,6 +69,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "loom-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tachy-contract-ref",
+ "warp-core",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -162,6 +171,7 @@ name = "tachy-console-api"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "sha2",
  "tachy-console-contracts",
 ]
@@ -177,6 +187,53 @@ dependencies = [
 [[package]]
 name = "tachy-console-policy"
 version = "0.1.0"
+
+[[package]]
+name = "tachy-console-service"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "tachy-console-api",
+ "tachy-console-contracts",
+]
+
+[[package]]
+name = "tachy-contract-ref"
+version = "0.1.0"
+
+[[package]]
+name = "tachy-e2e-service"
+version = "0.1.0"
+dependencies = [
+ "loom-core",
+ "serde_json",
+ "tachy-console-api",
+ "tachy-console-contracts",
+ "tachy-contract-ref",
+ "tachy-infer-contracts",
+ "tachy-kv-data-layer-adapter",
+ "warp-core",
+]
+
+[[package]]
+name = "tachy-infer-contracts"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tachy-contract-ref",
+]
+
+[[package]]
+name = "tachy-kv-data-layer-adapter"
+version = "0.1.0"
+
+[[package]]
+name = "tachyctl"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "typenum"
@@ -195,6 +252,14 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "warp-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tachy-contract-ref",
+]
 
 [[package]]
 name = "zmij"

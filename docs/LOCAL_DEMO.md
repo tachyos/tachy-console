@@ -14,7 +14,7 @@
     → 输出摘要和审计摘要
 ```
 
-这是本地演示服务，不是生产 Console API。它不会连接 Spark、Warp Provider、Docker、Podman、节点 Shell 或生产数据层。模型调用是真实的，Loom、TachyInfer 和 Warp 的生产 RPC 仍然由本机合同与参考切片表示。
+这是本地演示服务，不是生产 Console API。它不会连接 Spark、Warp Provider、Docker、Podman、节点 Shell 或生产数据层。模型调用是真实的，Loom、TachyInfer 和 Warp 的生产 RPC 仍然由本机契约与参考切片表示。
 
 ## 前置条件
 
@@ -26,7 +26,17 @@
 
 ## 启动
 
-在终端一执行：
+如果要启动完整的本机控制台，在终端执行：
+
+```sh
+cd /Users/kongl/Documents/Axon/KVBox/tachy-console
+./tools/start_local_stack.sh
+```
+
+它会编译并启动 Loom、Warp Provider、TachyInfer、Console 控制面和 Web demo。
+保持该终端运行，按 `Ctrl-C` 会停止这五个 Tachy 进程，已经运行的 Ollama 不会被停止。
+
+如果只需要模型演示网关，也可以执行：
 
 ```sh
 cd /Users/kongl/Documents/Axon/KVBox/tachy-console
@@ -37,12 +47,13 @@ cd /Users/kongl/Documents/Axon/KVBox/tachy-console
 
 - Ollama 监听 `127.0.0.1:11434`
 - `qwen2.5:0.5b` 已下载
-- Console 演示网关只监听 `127.0.0.1:4173`
+- Console 控制 API 监听 `127.0.0.1:7311`
+- Console Web 演示网关只监听 `127.0.0.1:7316`
 
 保持该终端运行。另开一个终端执行健康检查：
 
 ```sh
-curl http://127.0.0.1:4173/api/health
+curl http://127.0.0.1:7316/api/health
 ```
 
 预期可以看到 `"ok": true`、模型名和 `"scope":"localhost"`。
@@ -50,7 +61,15 @@ curl http://127.0.0.1:4173/api/health
 浏览器打开：
 
 ```text
-http://127.0.0.1:4173/
+http://127.0.0.1:7316/
+```
+
+本机 Web 管理界面包含集群概览、监控中心、计算节点、加速器资源、模型仓库、部署与 Warp Profile、Token/Agent 工厂、Loom Runs、Data Layer、审计与回放，以及受控 AI Assistant。页面的数据来自本机只读投影和四个控制面参考服务。
+
+可以使用以下脚本检查页面和读模型
+
+```sh
+bash /Users/kongl/Documents/Axon/KVBox/tachy-console/tools/e2e_console_ui.sh
 ```
 
 ## 完整演示步骤
@@ -102,7 +121,7 @@ Console → Loom → TachyInfer → Warp
 ### 4. 用命令行复核真实请求
 
 ```sh
-curl -s http://127.0.0.1:4173/api/generate \
+curl -s http://127.0.0.1:7316/api/generate \
   -H 'Content-Type: application/json' \
   --data-binary @<(python3 - <<'PY'
 import json
@@ -123,7 +142,7 @@ PY
 "shell_command": "rm -rf ..."
 ```
 
-再点击“验证计划”或调用 `/api/plan/validate`。请求应被拒绝。演示服务不接受 Shell、Docker CLI、Podman CLI、任意下载 URL、私钥或未列入合同的字段。
+再点击“验证计划”或调用 `/api/plan/validate`。请求应被拒绝。演示服务不接受 Shell、Docker CLI、Podman CLI、任意下载 URL、私钥或未列入契约的字段。
 
 ### 6. 停止
 
@@ -143,13 +162,13 @@ PY
 /opt/homebrew/opt/ollama/bin/ollama pull qwen2.5:0.5b
 ```
 
-### 4173 端口已被占用
+### 7316 端口已被占用
 
 ```sh
-TACHY_DEMO_PORT=4174 ./tools/start_demo.sh
+TACHY_DEMO_PORT=7316 ./tools/start_demo.sh
 ```
 
-然后访问 `http://127.0.0.1:4174/`。
+然后访问 `http://127.0.0.1:7316/`。
 
 ### 模型响应不准确
 
@@ -160,7 +179,7 @@ TACHY_DEMO_PORT=4174 ./tools/start_demo.sh
 - 本机模型是真实 Ollama 推理
 - Console 网关是真实本机 HTTP 服务
 - PlanDraft 校验和审计摘要是真实执行
-- Loom、TachyInfer、Warp 的合同门是真实 Rust 参考实现
+- Loom、TachyInfer、Warp 的契约门是真实 Rust 参考实现
 - 生产级 Console API、持久化审计、真实 Provider RPC、Spark 协同和 GPU 性能基线尚未完成
 
 所有演示和后续开发都必须坚持：

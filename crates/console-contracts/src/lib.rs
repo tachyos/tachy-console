@@ -11,7 +11,11 @@ use serde::{Deserialize, Serialize};
 pub const CORE_PRINCIPLE: &str =
     "数据安全和性能两手都要抓，两手都要硬。数据安全和性能在我们的生态系统中永远都是第一位重要的。";
 
+pub const NODE_ENROLLMENT_VERSION: &str = "tachy-node-enrollment.v0.1";
+pub const NODE_HEARTBEAT_VERSION: &str = "tachy-node-heartbeat.v0.1";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PlanDraft {
     pub draft_id: String,
     pub tenant_id: String,
@@ -27,6 +31,7 @@ pub struct PlanDraft {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeploymentPlan {
     pub plan_id: String,
     pub draft_id: String,
@@ -40,12 +45,161 @@ pub struct DeploymentPlan {
     pub signature_ref: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodeRegistrationRequest {
+    pub cluster_id: String,
+    pub tenant_id: String,
+    pub node_id: String,
+    pub node_identity: String,
+    pub node_agent_version: String,
+    pub environment_epoch: String,
+    pub capability_revision: String,
+    pub idempotency_key: String,
+    pub token_proof: String,
+    pub request_version: String,
+    pub observed_at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodeHeartbeatRequest {
+    pub cluster_id: String,
+    pub tenant_id: String,
+    pub node_id: String,
+    pub node_identity: String,
+    pub node_agent_version: String,
+    pub environment_epoch: String,
+    pub capability_revision: String,
+    pub status: String,
+    pub idempotency_key: String,
+    pub request_version: String,
+    pub observed_at_ms: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContractError {
     EmptyField(&'static str),
     MissingReference(&'static str),
     NoTargetNode,
     Expired,
+    InvalidFormat(&'static str),
+    UnsupportedVersion(&'static str),
+    InvalidTimestamp,
+    InvalidState,
+}
+
+fn valid_identifier(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':'))
+}
+
+fn valid_idempotency_key(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 256
+        && value
+            .bytes()
+            .all(|byte| !byte.is_ascii_whitespace() && byte != 0)
+}
+
+fn valid_sha256_proof(value: &str) -> bool {
+    let Some(digest) = value.strip_prefix("sha256:") else {
+        return false;
+    };
+    digest.len() == 64
+        && digest
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+impl NodeRegistrationRequest {
+    pub fn validate(&self, now_ms: u64) -> Result<(), ContractError> {
+        for (name, value) in [
+            ("cluster_id", &self.cluster_id),
+            ("tenant_id", &self.tenant_id),
+            ("node_id", &self.node_id),
+            ("environment_epoch", &self.environment_epoch),
+            ("capability_revision", &self.capability_revision),
+        ] {
+            if !valid_identifier(value) {
+                return Err(ContractError::InvalidFormat(name));
+            }
+        }
+        if !self.node_identity.starts_with("node:")
+            || !self.node_identity.contains(&self.node_id)
+            || self.node_identity.len() > 256
+            || self
+                .node_identity
+                .bytes()
+                .any(|byte| byte.is_ascii_whitespace())
+        {
+            return Err(ContractError::InvalidFormat("node_identity"));
+        }
+        if self.node_agent_version.is_empty() || self.node_agent_version.len() > 128 {
+            return Err(ContractError::InvalidFormat("node_agent_version"));
+        }
+        if !valid_idempotency_key(&self.idempotency_key) {
+            return Err(ContractError::InvalidFormat("idempotency_key"));
+        }
+        if !valid_sha256_proof(&self.token_proof) {
+            return Err(ContractError::InvalidFormat("token_proof"));
+        }
+        if self.request_version != NODE_ENROLLMENT_VERSION {
+            return Err(ContractError::UnsupportedVersion("request_version"));
+        }
+        if self.observed_at_ms == 0 || self.observed_at_ms > now_ms.saturating_add(60_000) {
+            return Err(ContractError::InvalidTimestamp);
+        }
+        Ok(())
+    }
+}
+
+impl NodeHeartbeatRequest {
+    pub fn validate(&self, now_ms: u64) -> Result<(), ContractError> {
+        for (name, value) in [
+            ("cluster_id", &self.cluster_id),
+            ("tenant_id", &self.tenant_id),
+            ("node_id", &self.node_id),
+            ("environment_epoch", &self.environment_epoch),
+            ("capability_revision", &self.capability_revision),
+        ] {
+            if !valid_identifier(value) {
+                return Err(ContractError::InvalidFormat(name));
+            }
+        }
+        if !self.node_identity.starts_with("node:")
+            || !self.node_identity.contains(&self.node_id)
+            || self.node_identity.len() > 256
+            || self
+                .node_identity
+                .bytes()
+                .any(|byte| byte.is_ascii_whitespace())
+        {
+            return Err(ContractError::InvalidFormat("node_identity"));
+        }
+        if self.node_agent_version.is_empty() || self.node_agent_version.len() > 128 {
+            return Err(ContractError::InvalidFormat("node_agent_version"));
+        }
+        if !matches!(
+            self.status.as_str(),
+            "ready" | "degraded" | "draining" | "offline"
+        ) {
+            return Err(ContractError::InvalidState);
+        }
+        if !valid_idempotency_key(&self.idempotency_key) {
+            return Err(ContractError::InvalidFormat("idempotency_key"));
+        }
+        if self.request_version != NODE_HEARTBEAT_VERSION {
+            return Err(ContractError::UnsupportedVersion("request_version"));
+        }
+        if self.observed_at_ms == 0 || self.observed_at_ms > now_ms.saturating_add(60_000) {
+            return Err(ContractError::InvalidTimestamp);
+        }
+        Ok(())
+    }
 }
 
 impl PlanDraft {
@@ -110,6 +264,13 @@ impl DeploymentPlan {
 mod tests {
     use super::*;
 
+    type RegistrationCase = (
+        &'static str,
+        fn(&mut NodeRegistrationRequest),
+        ContractError,
+    );
+    type HeartbeatCase = (&'static str, fn(&mut NodeHeartbeatRequest), ContractError);
+
     fn draft() -> PlanDraft {
         PlanDraft {
             draft_id: "draft-1".into(),
@@ -158,5 +319,208 @@ mod tests {
                 "inference/backend variant pair"
             ))
         );
+    }
+
+    #[test]
+    fn plan_draft_rejects_unknown_wire_fields() {
+        let raw = r#"{
+            "draft_id":"draft-1",
+            "tenant_id":"tenant-a",
+            "author":"human:operator",
+            "instruction_refs":["doc:runbook"],
+            "data_spec_refs":["spec:input"],
+            "model_artifact_ref":"artifact:model",
+            "target_nodes":["m6-local"],
+            "requested_profile":"profile:small",
+            "policy_revision":"policy-1",
+            "idempotency_key":"idem-1",
+            "expires_at_ms":100,
+            "shell_command":"forbidden"
+        }"#;
+        assert!(serde_json::from_str::<PlanDraft>(raw).is_err());
+    }
+
+    fn registration() -> NodeRegistrationRequest {
+        NodeRegistrationRequest {
+            cluster_id: "local-dev".into(),
+            tenant_id: "tenant-a".into(),
+            node_id: "m6-local".into(),
+            node_identity: "node:m6-local:key-1".into(),
+            node_agent_version: "node-agent.v0.1".into(),
+            environment_epoch: "env-local-1".into(),
+            capability_revision: "cap:metal:v1".into(),
+            idempotency_key: "idem:register:m6-local:1".into(),
+            token_proof: format!("sha256:{}", "a".repeat(64)),
+            request_version: NODE_ENROLLMENT_VERSION.into(),
+            observed_at_ms: 1_000,
+        }
+    }
+
+    #[test]
+    fn node_registration_requires_tenant_identity_version_and_idempotency() {
+        registration().validate(2_000).unwrap();
+        let mut invalid = registration();
+        invalid.tenant_id.clear();
+        assert_eq!(
+            invalid.validate(2_000),
+            Err(ContractError::InvalidFormat("tenant_id"))
+        );
+        let mut invalid = registration();
+        invalid.request_version = "tachy-node-enrollment.v0.0".into();
+        assert_eq!(
+            invalid.validate(2_000),
+            Err(ContractError::UnsupportedVersion("request_version"))
+        );
+        let mut invalid = registration();
+        invalid.token_proof = "sha256:bad".into();
+        assert_eq!(
+            invalid.validate(2_000),
+            Err(ContractError::InvalidFormat("token_proof"))
+        );
+    }
+
+    #[test]
+    fn node_heartbeat_rejects_epoch_identity_and_future_timestamp() {
+        let heartbeat = NodeHeartbeatRequest {
+            cluster_id: "local-dev".into(),
+            tenant_id: "tenant-a".into(),
+            node_id: "m6-local".into(),
+            node_identity: "node:m6-local:key-1".into(),
+            node_agent_version: "node-agent.v0.1".into(),
+            environment_epoch: "env-local-1".into(),
+            capability_revision: "cap:metal:v1".into(),
+            status: "ready".into(),
+            idempotency_key: "idem:heartbeat:m6-local:1".into(),
+            request_version: NODE_HEARTBEAT_VERSION.into(),
+            observed_at_ms: 1_000,
+        };
+        heartbeat.validate(2_000).unwrap();
+        let mut invalid = heartbeat.clone();
+        invalid.node_identity = "node:other:key-1".into();
+        assert_eq!(
+            invalid.validate(2_000),
+            Err(ContractError::InvalidFormat("node_identity"))
+        );
+        let mut invalid = heartbeat;
+        invalid.observed_at_ms = 70_001;
+        assert_eq!(
+            invalid.validate(2_000),
+            Err(ContractError::InvalidTimestamp)
+        );
+    }
+
+    #[test]
+    fn node_registration_rejection_matrix_covers_security_boundaries() {
+        let cases: [RegistrationCase; 7] = [
+            (
+                "empty cluster",
+                |request: &mut NodeRegistrationRequest| request.cluster_id.clear(),
+                ContractError::InvalidFormat("cluster_id"),
+            ),
+            (
+                "empty environment epoch",
+                |request: &mut NodeRegistrationRequest| request.environment_epoch.clear(),
+                ContractError::InvalidFormat("environment_epoch"),
+            ),
+            (
+                "identity is not bound to node",
+                |request: &mut NodeRegistrationRequest| {
+                    request.node_identity = "node:other:key".into()
+                },
+                ContractError::InvalidFormat("node_identity"),
+            ),
+            (
+                "missing idempotency",
+                |request: &mut NodeRegistrationRequest| request.idempotency_key.clear(),
+                ContractError::InvalidFormat("idempotency_key"),
+            ),
+            (
+                "bad token proof",
+                |request: &mut NodeRegistrationRequest| request.token_proof = "sha256:BAD".into(),
+                ContractError::InvalidFormat("token_proof"),
+            ),
+            (
+                "unsupported request version",
+                |request: &mut NodeRegistrationRequest| {
+                    request.request_version = "tachy-node-enrollment.v0.0".into()
+                },
+                ContractError::UnsupportedVersion("request_version"),
+            ),
+            (
+                "future observed timestamp",
+                |request: &mut NodeRegistrationRequest| request.observed_at_ms = 70_001,
+                ContractError::InvalidTimestamp,
+            ),
+        ];
+        for (name, mutate, expected) in cases {
+            let mut request = registration();
+            mutate(&mut request);
+            assert_eq!(request.validate(2_000), Err(expected), "case: {name}");
+        }
+    }
+
+    #[test]
+    fn node_heartbeat_rejection_matrix_covers_version_epoch_and_status() {
+        let base = NodeHeartbeatRequest {
+            cluster_id: "local-dev".into(),
+            tenant_id: "tenant-a".into(),
+            node_id: "m6-local".into(),
+            node_identity: "node:m6-local:key-1".into(),
+            node_agent_version: "node-agent.v0.1".into(),
+            environment_epoch: "env-local-1".into(),
+            capability_revision: "cap:metal:v1".into(),
+            status: "ready".into(),
+            idempotency_key: "idem:heartbeat:m6-local:1".into(),
+            request_version: NODE_HEARTBEAT_VERSION.into(),
+            observed_at_ms: 1_000,
+        };
+        let cases: [HeartbeatCase; 4] = [
+            (
+                "empty tenant",
+                |request: &mut NodeHeartbeatRequest| request.tenant_id.clear(),
+                ContractError::InvalidFormat("tenant_id"),
+            ),
+            (
+                "invalid status",
+                |request: &mut NodeHeartbeatRequest| request.status = "running-shell".into(),
+                ContractError::InvalidState,
+            ),
+            (
+                "unsupported heartbeat version",
+                |request: &mut NodeHeartbeatRequest| {
+                    request.request_version = "tachy-node-heartbeat.v0.0".into()
+                },
+                ContractError::UnsupportedVersion("request_version"),
+            ),
+            (
+                "missing capability revision",
+                |request: &mut NodeHeartbeatRequest| request.capability_revision.clear(),
+                ContractError::InvalidFormat("capability_revision"),
+            ),
+        ];
+        for (name, mutate, expected) in cases {
+            let mut request = base.clone();
+            mutate(&mut request);
+            assert_eq!(request.validate(2_000), Err(expected), "case: {name}");
+        }
+    }
+
+    #[test]
+    fn node_requests_reject_unknown_wire_fields() {
+        let raw = r#"{
+            "cluster_id":"local-dev",
+            "tenant_id":"tenant-a",
+            "node_id":"m6-local",
+            "node_identity":"node:m6-local:key-1",
+            "node_agent_version":"node-agent.v0.1",
+            "environment_epoch":"env-local-1",
+            "capability_revision":"cap:metal:v1",
+            "idempotency_key":"idem:register:m6-local:1",
+            "token_proof":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "request_version":"tachy-node-enrollment.v0.1",
+            "observed_at_ms":1000,
+            "shell_command":"forbidden"
+        ]"#;
+        assert!(serde_json::from_str::<NodeRegistrationRequest>(raw).is_err());
     }
 }

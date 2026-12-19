@@ -98,7 +98,7 @@ Model Artifact 是模型权重、Tokenizer、配置、量化参数、LoRA 或引
 
 ### Warp Profile
 
-Warp Profile 是不可变的运行合同。它不是镜像，也不等同于容器。
+Warp Profile 是不可变的运行契约。它不是镜像，也不等同于容器。
 
 Profile 至少包含：
 
@@ -109,7 +109,7 @@ Profile 至少包含：
 - `BackendVariant` 引用
 - Provider ID 和 Provider revision
 - 设备架构和运行时 ABI
-- CPU、显存、统一内存、磁盘和网络资源合同
+- CPU、显存、统一内存、磁盘和网络资源契约
 - 状态布局和 StateContract 引用
 - 沙箱、文件系统和网络出口策略
 - 健康检查、正确性测试和回滚策略
@@ -330,7 +330,7 @@ Loom 使用快照进行调度。Warp 在激活前重新验证。Console 展示�
 
 ### 6.2 把 Profile Registry 与 Image Registry 分开
 
-Image Registry 解决分发和供应链。Profile Registry 解决执行合同。两者通过 digest 引用关联，不能相互替代。
+Image Registry 解决分发和供应链。Profile Registry 解决执行契约。两者通过 digest 引用关联，不能相互替代。
 
 ### 6.3 把 Deployment Workflow 作为一等对象
 
@@ -360,9 +360,9 @@ release
 
 每个 RPC 都携带 Run、Activation、Quantum、租户、StateContract、Profile revision、Provider revision 和幂等键。
 
-### 6.6 本机与生产使用同一合同
+### 6.6 本机与生产使用同一契约
 
-本机可以使用单进程 EventStore、localhost mTLS 豁免配置和本机 Ollama/MLX Provider。生产环境替换为持久化事件总线、真实身份、NodeAgent 和远程 Provider，但请求和证据合同保持一致。
+本机可以使用单进程 EventStore、localhost mTLS 豁免配置和本机 Ollama/MLX Provider。生产环境替换为持久化事件总线、真实身份、NodeAgent 和远程 Provider，但请求和证据契约保持一致。
 
 ## 7. 能力分级
 
@@ -388,7 +388,7 @@ release
 - Ollama Provider 的真实请求、取消、审计和回放
 - MLX/Metal Provider 的 sidecar 适配
 - Profile、Image、Artifact 和 DeploymentPlan 注册
-- 端到端本机合同、故障注入和回滚测试
+- 端到端本机契约、故障注入和回滚测试
 
 需要实机或外部环境验证：
 
