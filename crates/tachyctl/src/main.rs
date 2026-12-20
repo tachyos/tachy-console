@@ -21,7 +21,7 @@ const CONTROL_PORTS: [u16; 8] = [7311, 7312, 7313, 7315, 7316, 8520, 8521, 8522]
 const FORBIDDEN_DIGIT: char = '4';
 
 fn usage() -> &'static str {
-    "tachyctl (read-only preview)\n\nUSAGE:\n  tachyctl [--url URL] [--json] cluster list\n  tachyctl [--url URL] [--json] node list\n  tachyctl [--url URL] [--json] provider list\n  tachyctl [--url URL] [--json] route list\n  tachyctl [--url URL] [--json] completion list\n  tachyctl [--url URL] [--json] --body-file FILE node register-preview\n  tachyctl [--url URL] [--json] --body-file FILE node heartbeat-preview\n  tachyctl [--url URL] [--json] health\n  tachyctl [--url URL] [--json] verify ports\n  tachyctl [--url URL] [--json] verify preflight\n\nEnvironment:\n  TACHY_CONSOLE_URL   default http://127.0.0.1:7311\n\nWrite commands are intentionally unavailable until the Console production\nidentity, tenant, idempotency, approval, Completion, and rollback gates pass."
+    "tachyctl (read-only preview)\n\nUSAGE:\n  tachyctl [--url URL] [--json] cluster list\n  tachyctl [--url URL] [--json] node list\n  tachyctl [--url URL] [--json] provider list\n  tachyctl [--url URL] [--json] route list\n  tachyctl [--url URL] [--json] completion list\n  tachyctl [--url URL] [--json] --body-file FILE node register-preview\n  tachyctl [--url URL] [--json] --body-file FILE node heartbeat-preview\n  tachyctl [--url URL] [--json] node preview-policy\n  tachyctl [--url URL] [--json] audit list\n  tachyctl [--url URL] [--json] health\n  tachyctl [--url URL] [--json] verify ports\n  tachyctl [--url URL] [--json] verify preflight\n\nEnvironment:\n  TACHY_CONSOLE_URL   default http://127.0.0.1:7311\n\nWrite commands are intentionally unavailable until the Console production\nidentity, tenant, idempotency, approval, Completion, and rollback gates pass."
 }
 
 fn main() -> ExitCode {
@@ -84,6 +84,8 @@ fn run(args: Vec<String>) -> Result<(), String> {
             let body = fs::read(&path).map_err(|error| format!("read {path}: {error}"))?;
             print_value(post_json(&url, "/v1/nodes/heartbeat/preview", &body)?, json);
         }
+        "node preview-policy" => print_value(get_json(&url, "/v1/nodes/preview-policy")?, json),
+        "audit list" => print_value(get_json(&url, "/v1/audit-events")?, json),
         "verify ports" => verify_ports(&url, json)?,
         "verify preflight" => {
             print_value(get_json(&url, "/v1/preflight")?, json);
@@ -316,5 +318,13 @@ mod tests {
     fn redaction_does_not_change_non_sensitive_fields() {
         let value = serde_json::json!({"tenant_id":"tenant-a", "state_written":false});
         assert_eq!(redact_sensitive(value.clone()), value);
+    }
+
+    #[test]
+    fn preview_policy_command_is_read_only_in_usage() {
+        assert!(usage().contains("node preview-policy"));
+        assert!(usage().contains("register-preview"));
+        assert!(usage().contains("heartbeat-preview"));
+        assert!(usage().contains("audit list"));
     }
 }

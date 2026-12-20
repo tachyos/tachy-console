@@ -74,6 +74,20 @@ pub struct CompletionView {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct SecurityEventView {
+    pub event_id: String,
+    pub event_type: String,
+    pub outcome: String,
+    pub tenant_id: String,
+    pub node_id: String,
+    pub request_digest: String,
+    pub security_gate: String,
+    pub state_written: bool,
+    pub authority: String,
+    pub observed_at_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct ClusterReadModel {
     pub meta: ProjectionMeta,
     pub cluster_id: String,
@@ -81,6 +95,35 @@ pub struct ClusterReadModel {
     pub providers: Vec<ProviderView>,
     pub route_decisions: Vec<RouteDecisionView>,
     pub completions: Vec<CompletionView>,
+}
+
+pub fn local_reference_security_events(observed_at_ms: u64) -> Vec<SecurityEventView> {
+    vec![
+        SecurityEventView {
+            event_id: "audit:node-register-preview-001".into(),
+            event_type: "NodeRegistrationPreview".into(),
+            outcome: "accepted-preview".into(),
+            tenant_id: "tenant-reference".into(),
+            node_id: "m6-local".into(),
+            request_digest: "sha256:reference-register".into(),
+            security_gate: "passed-reference-validation".into(),
+            state_written: false,
+            authority: "reference-only".into(),
+            observed_at_ms,
+        },
+        SecurityEventView {
+            event_id: "audit:node-heartbeat-preview-001".into(),
+            event_type: "NodeHeartbeatPreview".into(),
+            outcome: "rejected-reference".into(),
+            tenant_id: "tenant-reference".into(),
+            node_id: "spark".into(),
+            request_digest: "sha256:reference-heartbeat".into(),
+            security_gate: "rejected-before-state-write".into(),
+            state_written: false,
+            authority: "reference-only".into(),
+            observed_at_ms,
+        },
+    ]
 }
 
 pub fn local_reference_projection(observed_at_ms: u64) -> ClusterReadModel {
@@ -198,6 +241,25 @@ mod tests {
             assert!(
                 !json.contains(forbidden),
                 "forbidden field leaked: {forbidden}"
+            );
+        }
+    }
+
+    #[test]
+    fn security_event_projection_is_redacted_and_read_only() {
+        let events = local_reference_security_events(123);
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|event| !event.state_written));
+        assert!(
+            events
+                .iter()
+                .all(|event| event.authority == "reference-only")
+        );
+        let json = serde_json::to_string(&events).unwrap();
+        for forbidden in ["token_proof", "bootstrap_token", "private_key", "prompt"] {
+            assert!(
+                !json.contains(forbidden),
+                "sensitive field leaked: {forbidden}"
             );
         }
     }

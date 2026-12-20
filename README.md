@@ -66,6 +66,10 @@ Rust Console 参考服务还提供 `node register-preview` 和 `node heartbeat-p
 
 CLI 会对 preview 的 JSON 响应做二次脱敏。`token_proof`、bootstrap token、私钥、secret、credential、authorization 和 CSR 等敏感字段不会通过 `tachyctl` 输出。可运行 `bash tools/e2e_node_preview.sh` 验证成功路径、拒绝路径和输出脱敏。
 
+运维人员可以使用 `tachyctl node preview-policy` 查看只读安全策略摘要、拒绝类别和生产接入前置闸门。该查询不读取节点状态，不写状态，不接入 mTLS，并始终把生产注册标记为不可用。
+
+`tachyctl audit list` 可以查看本机 preview 安全事件摘要。它只展示 `reference-only`、`materialized=false`、`state_written=false` 的只读投影，不是生产审计账本，也不代表节点状态已经持久化。
+
 集群运维 CLI 归属本仓，命令为 `tachyctl`。当前只开放 Query 和安全预检：
 
 ```sh

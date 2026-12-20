@@ -56,6 +56,24 @@ cargo run --manifest-path Cargo.toml -p tachyctl -- \
 bash tools/e2e_node_preview.sh
 ```
 
+查看不包含节点数据的安全策略摘要：
+
+```sh
+cargo run --manifest-path Cargo.toml -p tachyctl -- \
+  --url http://127.0.0.1:7311 --json node preview-policy
+```
+
+该查询返回当前拒绝类别、允许的心跳状态、必须满足的安全闸门和生产接入前置工作。它是物化策略摘要，不读取或写入任何节点状态，且明确标记 `production_registration=unavailable` 和 `mtls=not-connected`。
+
+查看本机只读安全事件摘要：
+
+```sh
+cargo run --manifest-path Cargo.toml -p tachyctl -- \
+  --url http://127.0.0.1:7311 --json audit list
+```
+
+该接口只展示参考投影中的注册/心跳 preview 结果，不是追加式生产审计账本。响应中的 `materialized=false`、`authority=reference-only`、`state_written=false` 和 `mtls=not-connected` 是强制边界，不能据此证明生产集群已经发生注册或心跳写入。
+
 该脚本只绑定本机回环地址，结束时会停止临时服务并删除临时文件。它不连接 Spark，不安装 NodeAgent，不申请 GPU，也不改变集群状态。
 
 成功 preview 的关键字段如下：

@@ -167,6 +167,49 @@ fn heartbeat_preview(body: &[u8], observed_at_ms: u64) -> (String, serde_json::V
     }
 }
 
+fn node_preview_policy() -> serde_json::Value {
+    serde_json::json!({
+        "ok": true,
+        "mode": "preview-policy",
+        "authority": "reference-only",
+        "state_written": false,
+        "mtls": "not-connected",
+        "production_registration": "unavailable",
+        "hot_path": false,
+        "security_gates": [
+            "tenant_scope",
+            "node_identity_binding",
+            "environment_epoch",
+            "capability_revision",
+            "node_agent_version",
+            "idempotency_key",
+            "request_version",
+            "observed_at_window",
+            "registration_token_proof"
+        ],
+        "heartbeat_statuses": ["ready", "degraded", "draining", "offline"],
+        "rejection_categories": [
+            "invalid_json",
+            "unknown_field",
+            "invalid_tenant",
+            "identity_mismatch",
+            "invalid_epoch_or_capability",
+            "invalid_version",
+            "invalid_idempotency",
+            "invalid_timestamp",
+            "invalid_heartbeat_state"
+        ],
+        "sensitive_response_policy": "server_minimal_and_cli_redacted",
+        "next_production_gates": [
+            "one_time_token_redemption",
+            "node_key_and_csr",
+            "mtls_certificate_issuance",
+            "durable_registration_ledger",
+            "authorized_nodeagent_rpc"
+        ]
+    })
+}
+
 fn probe_json(port: u16, path: &str) -> serde_json::Value {
     let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) else {
         return serde_json::json!({"status":"unavailable","port":port,"path":path});
@@ -262,6 +305,31 @@ fn handle(method: &str, path: &str, body: &[u8]) -> (String, serde_json::Value) 
     }
     if method == "GET" && path == "/v1/preflight" {
         return ("200 OK".into(), preflight());
+    }
+    if method == "GET" && path == "/v1/nodes/preview-policy" {
+        return ("200 OK".into(), node_preview_policy());
+    }
+    if method == "GET" && path == "/v1/audit-events" {
+        let observed_at_ms = now_ms();
+        return (
+            "200 OK".into(),
+            serde_json::json!({
+                "ok": true,
+                "mode": "reference-audit-projection",
+                "meta": {
+                    "source": "tachy-console:local-reference-audit",
+                    "source_revision": "local-reference-audit.v0.1",
+                    "authority": "reference-only",
+                    "hot_path": false,
+                    "materialized": false,
+                    "stale": false,
+                    "observed_at_ms": observed_at_ms,
+                    "state_written": false,
+                    "mtls": "not-connected"
+                },
+                "events": tachy_console_api::read_model::local_reference_security_events(observed_at_ms)
+            }),
+        );
     }
     if method == "POST" && path == "/v1/nodes/register/preview" {
         return registration_preview(body, now_ms());
@@ -376,5 +444,29 @@ mod tests {
         assert_eq!(status, "400 Bad Request");
         assert!(value.get("state_written").is_none());
         assert_eq!(value["security_gate"], "rejected-before-state-write");
+    }
+
+    #[test]
+    fn preview_policy_is_read_only_and_blocks_production_registration() {
+        let policy = node_preview_policy();
+        assert_eq!(policy["mode"], "preview-policy");
+        assert_eq!(policy["state_written"], false);
+        assert_eq!(policy["mtls"], "not-connected");
+        assert_eq!(policy["production_registration"], "unavailable");
+        assert_eq!(policy["hot_path"], false);
+    }
+
+    #[test]
+    fn audit_events_are_reference_only_and_do_not_claim_state_writes() {
+        let (status, value) = handle("GET", "/v1/audit-events", &[]);
+        assert_eq!(status, "200 OK");
+        assert_eq!(value["mode"], "reference-audit-projection");
+        assert_eq!(value["meta"]["authority"], "reference-only");
+        assert_eq!(value["meta"]["materialized"], false);
+        assert_eq!(value["meta"]["state_written"], false);
+        assert_eq!(value["meta"]["mtls"], "not-connected");
+        assert!(value["events"].as_array().unwrap().iter().all(|event| {
+            event["state_written"] == false && event["authority"] == "reference-only"
+        }));
     }
 }
