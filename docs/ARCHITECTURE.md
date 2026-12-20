@@ -1,6 +1,6 @@
 # Tachy Console 架构设计
 
-> 文内版本 **v0.15**（2026-12-19）。
+> 文内版本 **v0.16**（2026-12-20）。
 > 设计定位：Tachy 生态的人机协同管理、监督和控制面。
 
 ## 0. 核心原则
@@ -67,6 +67,19 @@ Tachy Data Layer and AI Providers
 
 CLI 的写操作必须通过 Console Command API，且只有在生产身份、租户隔离、持久化幂等、Completion、fencing 和回滚闸门都通过后才开放。所有安全闸门通过前，CLI 预检必须阻止性能比较。
 
+### 1.2 租户治理和执行分工
+
+[多租户管理专题](MULTI_TENANCY.md)统一治理对象、操作者流程与 C36–C41 验收。一个租户可以拥有多个项目，每个项目可运营两类工厂。域与资源池通过单独的限时授权接入。全平台容量与租户私有视图分别授权。
+
+| 层次 | 责任 | 接口边界 |
+|---|---|---|
+| 身份与成员 | Console 验证登录身份、机器受众、服务账号、成员与模型委托 | 从可信上下文解析主体链和范围，草稿与界面不能授权 |
+| 变更与审计 | 在同一持久提交登记命令、版本化期望、审计意图与分发事件 | 执行前重验权限、审批、预期版本和期限。失败无分发。回滚发布更高修订 |
+| 执行 | Loom 管分层额度和阶段，数据服务验访问与完成，Aware 限域选路，Warp 管激活、隔离与回收 | 各执行点本地核验，回执区分接收与生效。Console 不在逐 Token、KV 或设备访问上扣款或验权 |
+| 监督与反馈 | 通过 Control、Guard 和执行回执形成分域读模型 | 区分原始事实、治理期望、拒绝与未确认。未确认的设备、容量和撤权不作已完成 |
+
+初期在同一服务内分模块。租户、项目、数据域、用途和策略修订从草稿、不可变部署计划、工厂到每次执行全程可追查。查询、列表计数、导出和事件推送均先裁剪授权范围。禁止从同名计划 ID、节点注册租户或聚合数字推断归属。
+
 ## 2. 两条 API 路径
 
 ### 2.1 Query API
@@ -125,7 +138,7 @@ Approved → Revoked
 Executing → Uncertain
 ```
 
-高风险操作必须经过人工审批。跨租户资源、权限变化、网络出口、Profile 撤回、高价值数据和不可逆外部副作用需要双人审批。
+High、Critical 均由提议者之外的两位不同人类独立批准。跨租户资源、权限变化、网络出口、Profile 撤回、高价值数据和不可逆外部副作用至少按 High 处理。模型与服务账号不能充当审批人。
 
 ### 4.2 人工界面
 
@@ -154,7 +167,7 @@ Executing → Uncertain
 - 所有命令和审批使用追加式审计事件。
 - 紧急停止使用独立安全通道，仍需记录主体、范围、理由和结果。
 - 控制台不能直接连接 Docker socket、Podman socket、节点 Shell、Provider 或 GPU。
-- 模型部署审批页必须显示 TachyInfer `InferPlan`、`StateContract`、`BackendVariant`、所选推理框架、Provider revision、运行时 ABI、制品摘要、状态布局、Replay 条件和同轨迹性能证据。
+- 模型部署审批页必须显示租户、项目、数据域、批准人的可见范围、隔离等级与证据、计算正确性模式及缺证回退、TachyInfer `InferPlan`、`StateContract`、`BackendVariant`、所选推理框架、Provider revision、运行时 ABI、制品摘要、状态布局、Replay 条件和同轨迹性能证据。
 
 ## 6. 性能设计
 
@@ -183,7 +196,6 @@ Executing → Uncertain
 
 v0.2 提交设计、Schema、默认提示词、Rust workspace 骨架和离线检查，并落档模型制品获取、部署计划、文本优先编排工作台和北大红视觉基线。当前已实现本机 PlanDraft/DeploymentPlan 确定性规划器、ArtifactManifest 控制面校验、本机 Ollama 小模型演示网关和无构建依赖的静态 UI 原型。尚未实现生产 Web UI、持久化 Console API、Cluster Registry、NodeAgent RPC、策略存储、身份接入、事件投影、隔离缓存、模型 Worker 或多租户部署。模型部署的对象、流程、API 和验收门见 [`MODEL_DEPLOYMENT_AND_PLAN_WORKBENCH.md`](MODEL_DEPLOYMENT_AND_PLAN_WORKBENCH.md)。集群运维对象、Profile/Image 边界和下一阶段服务化路线见 [`CLUSTER_OPERATIONS_ARCHITECTURE.md`](CLUSTER_OPERATIONS_ARCHITECTURE.md)。
 
-
 ## TachyAware 运维视图
 
 Console 只展示 TachyAware 的 RouteScope、候选集摘要、硬门结果、RouteDecision、ResidencyEvidence、Completion 引用、拒绝、回退、承诺违约和性能归因。它不重新计算路由，不保存第二套驻留索引，也不把路由器的预测显示为数据就绪事实。
@@ -192,9 +204,17 @@ Console 的高风险命令仍需经过身份、租户、版本、幂等、审批
 
 性能比较必须先显示安全与正确性门状态，再比较 TTFT、TPOT、E2E、JCT、Data-Ready Latency、GPU 空转、复制字节、恢复流量、KV 命中、重算、回退、取消、能耗和写入磨损。
 
-- v0.15（2026-12-19）：增加 TachyAware RouteScope、RouteDecision、驻留证据和拒绝路径的只读运维视图，明确 Console 不进入路由热路径。
+## 9. 质量与多租户交付边界
+
+数据 Completion、执行回执、独立质量判定和工具结果分别展示。合格产出依赖最终输出、SLO 与任务断言，拒绝、取消、重算和预取消耗仍计入用量。抽样结果不能登记为逐条成功。共享池同时显示租户额度、已占用、预留、尚可分配和失联待核销，不能从观测推导新授权。
+
+7311 的参考接口尚未形成生产主体与持久租户链，7316 是本机演示。预检中的 `ok` 只反映接口响应，必须检查 `result`、全部适用项和 `performance_comparison_allowed`。当前明确阻断生产写入和性能判读。
 
 ## 更改记录
+
+- v0.16（2026-12-20）：明确租户治理、执行权威、独立质量与控制接口预检的真实边界。
+
+- v0.15（2026-12-19）：增加 TachyAware RouteScope、RouteDecision、驻留证据和拒绝路径的只读运维视图，明确 Console 不进入路由热路径。
 
 - v0.12（2026-12-19）：增加 Loom/Warp 类型化推理引用硬门的只读审计展示，Console 不复制引用解析权威，并显示旧 Schema 兼容读取状态。
 - v0.14（2026-12-19）：确定 `tachyctl` 归属 Console，明确 `tachy-control` 只读事实适配边界，加入安全正确性闸门先于性能比较的控制规则。

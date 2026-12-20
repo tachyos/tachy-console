@@ -1,6 +1,6 @@
 # 模型部署与编排工作台设计
 
-> 文内版本 **v0.1**（2026-12-18）。
+> 文内版本 **v0.2**（2026-12-20）。
 > 设计定位：把模型制品获取、验证、部署、运行、测试和回滚纳入 Tachy Console 的统一任务流程。
 
 ## 0. 核心原则
@@ -19,14 +19,18 @@
 
 ## 2. 统一对象
 
+以下为目标对象示意。当前预览类型只实现其中部分字段。CT0 先冻结语义与版本，C36–C41 的审批和回执按[租户管理设计](MULTI_TENANCY.md)接入。
+
 ### 2.1 PlanDraft
 
-`PlanDraft` 是人工或模型提交的原始计划。它包含自然语言目标、引用的说明手册、结构化配置、事实引用、假设和主体信息。原文保留用于审计，结构化配置经过 Schema 校验后才进入规划器。
+`PlanDraft` 是人工或模型提交的原始计划。它包含自然语言目标、引用的说明手册、结构化配置、事实引用、假设和主体信息。结构化配置经过 Schema 校验后才进入规划器。审计记录受控引用和必要摘要。原文仅按已授权的保留策略在受保护域内保存。主体和权限由服务端验证，不能由草稿自授。
 
 ```text
 PlanDraft {
   draft_id
   tenant_id
+  project_id
+  requested_data_domains[]
   principal { type: human | model_agent, id, scopes[] }
   intent_text
   instruction_refs[]
@@ -70,6 +74,13 @@ ModelArtifactManifest {
 
 ```text
 DeploymentPlan {
+  tenant_id
+  project_id
+  authorization_scope_ref
+  policy_revision
+  minimum_isolation
+  inference_plan_ref
+  backend_variant_ref
   plan_revision
   source_draft_digest
   artifact_manifest_digest
@@ -85,6 +96,8 @@ DeploymentPlan {
 ```
 
 计划必须明确下载、校验、预热、启动、健康检查、质量测试、激活和回滚的顺序。模型输出不得直接成为 `DeploymentPlan`。
+
+计划摘要覆盖租户、项目、目标池、数据范围、制品修订、推理双引用和风险。正确性契约从 `InferPlan` 的签名内容解析。审批时核对模型、精度、采样和输出策略。激活时再验证实际主体、策略代次和域授权。相同草稿 ID 不能跨项目或租户索引到其他计划。回滚重新签发并保留旧回执。
 
 ## 3. 端到端流程
 
@@ -197,7 +210,7 @@ POST /v1/deployment-plans/{plan_revision}/rollback
 GET  /v1/deployment-plans/{plan_revision}/evidence
 ```
 
-`stage` 只下载和验证制品并进入隔离缓存。`activate` 才允许 ModelInstance 接收业务流量。高风险激活、生产网络出口、跨租户缓存和撤回制品必须人工审批，涉及不可逆影响时需要两名不同人工主体。
+`stage` 只下载和验证制品并进入隔离缓存。`activate` 才允许 ModelInstance 接收业务流量。High 与 Critical 激活、生产网络出口、公共制品发布和撤回必须由两名独立人类批准。禁止直接复用其他租户私有缓存。批准的只读制品在各自授权域分别物化，生效前再核验许可与可见性。
 
 ## 8. 首个联合案例
 
@@ -215,3 +228,6 @@ GET  /v1/deployment-plans/{plan_revision}/evidence
 - 控制台、模型 Worker、Artifact Service 或审计投影故障不阻塞已授权的 Warp Bubble。
 - 部署测试同时记录正确性、TTFT、TPOT、E2E、内存压力、复制字节、失败、拒绝和回滚。
 
+## 更改记录
+
+- v0.2（2026-12-20）：将可信租户、项目、数据域和隔离约束纳入部署计划、复核与回滚。

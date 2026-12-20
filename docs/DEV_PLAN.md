@@ -1,8 +1,7 @@
 # Tachy Console 与 Web 工作台开发计划
 
-> 文内版本 **v0.20**（2026-12-19）。
+> 文内版本 **v0.21**（2026-12-20）。
 
-- v0.20（2026-12-19）：增加只读安全审计投影和 `tachyctl audit list`，明确 reference-only、无状态写入、无 mTLS 和非热路径边界。
 ## 0. 核心原则
 
 **数据安全和性能两手都要抓，两手都要硬，数据安全和性能在我们的生态系统中永远都是第一位重要的。**
@@ -102,21 +101,38 @@ Console 的集群视图必须把 Tachy Data Layer 的标准对象和 Loom 的调
 - 下载、部署、运行和测试均有确定性失败分类和回滚路径。
 - 性能测量包括安全拒绝、内存压力、复制字节、热路径影响和控制面开销。
 - 模型建议只生成结构化候选，不能生成 Shell、Docker CLI、私钥或任意 URL。
-- 高风险激活和外部副作用保留人工审批，必要时双人审批。
+- 高风险激活和外部副作用保留人工审批，High、Critical 强制两名独立人类批准。
 - 每个阶段至少提供一次负向测试，证明错误计算和越权动作无法被性能路径绕过。
 
 ## 5. 当前节点事实
 
 本机 M6 采用原生 Apple Provider 开发。Spark `222.29.100.59` 作为 CUDA Provider 开发节点，当前探测到 `aarch64`、`/usr/local/cuda/bin/nvcc`、CUDA 13.0.88、Docker 29.2.1、cgroup v2 和 NVIDIA Container Runtime。版本与驱动发生变化时必须重新生成能力快照，不以本表替代节点证明。
 
-
-## C23 TachyAware 运维读模型
+## 6. C23 工作台的 TachyAware 运维视图
 
 接入 RouteScope、候选集摘要、硬门结果、RouteDecision、ResidencyEvidence、Completion、拒绝、回退和性能归因。只读投影带新鲜度和来源，Console 命令继续经过租户、审批、幂等、纪元和 fencing 闸门。
 
-- v0.19（2026-12-19）：增加 TachyAware 路由证据只读投影和安全正确性优先的性能比较门。
+## 7. C36–C41 多租户管理与质量监督
+
+承接[多租户设计](MULTI_TENANCY.md)、[生态备忘录](https://github.com/tachyos/tachy-ecosystem/blob/main/docs/memo/INFERENCE_CORRECTNESS_AND_TENANCY/INFERENCE_CORRECTNESS_AND_TENANCY_MEMO.md)和[联合计划](https://github.com/tachyos/tachy-ecosystem/blob/main/docs/memo/AI_FACTORY_RUNTIME_ORCHESTRATION/JOINT_DEVELOPMENT_PLAN.md)。以下为待交付工作。C36 参与 CT0。C37–C40 可用合成事实并行开发，CT1 数据与 CT2 执行事实齐备后进入 CT3。C41 做 CT3 拒绝和恢复演练，CT4 再由 C34 核验全链证据。仅 CT5 启用 C35 性能判读。
+
+| 阶段 | 交付入口 | 验收与停止条件 |
+|---|---|---|
+| C36 身份与范围 | `console-contracts`、`console-api::compile_plan`、`console-policy` 接入人类、服务、模型和节点身份。冻结租户、项目、成员、隔离域、授权和部署意图字段 | CT-T04、05。两个租户同名草稿独立，换项目、错受众、旧授权、无可信范围、单改计划绑定均拒绝。旧计划隔离读，禁止自动补默认租户 |
+| C37 授权查询 | `console-service`、`console-api::read_model`、`tachyctl`、Web 和模型工具共用授权。补 Provider、Completion、导出与订阅归属。实现范围切换和有界查询 | CT-T09。同名 ID、空项目、跨域深链接、聚合差分、分页游标、迟到事件、缓存、报表和下载均不得泄露。平台运维只得批准摘要 |
+| C38 生命周期与策略 | 租户开通、成员与委托、版本化命令持久化、双人审批、分发、暂停和清除。支持配置差异、试算、撤回和受控恢复 | CT-T04、05、07、11。自批、同人重复、编辑后沿用批准、先执行后审计、断连误报生效与自动解冻均须失败。外部结果未知不自动重投 |
+| C39 隔离和配额 | 展示数据域与共享策略、等级和清理证明，联动 Loom 分层额度、Warp、数据服务与 Control | CT-T01、03、06–08、12。跨公共边界块私有，旧缓冲不可复用，断连保留未知消耗。重复取消不多退，隔离不足不得静默降级 |
+| C40 用量与质量 | 接入 Aware、Infer、Loom、Guard 受控事实。呈现两类工厂的输出证据、拒绝、工具回执、置信度和用量校正 | CT-T02、07、09、10。近邻召回不记作 KV 命中，未评估和抽样不计逐项合格，迟到评价不重发，范围外告警不展示 |
+| C41 低风险上线与演练 | 两租户三项目、两 Cell，先只读，再在隔离测试环境演练受控写、回滚和故障对账。分版本验证旧端 | CT-T01–12。确认 Web、CLI、模型相同主体与授权下同判，展示覆盖率和缺项。未通过 C34 时保持生产写和性能比较关闭 |
+
+每步交付版本、责任组件、适用范围、正反样例、操作录屏或请求轨迹、预期与实际判读、拒绝和回滚证据。平台值班、租户管理、项目操作与审批审计分别走查。新主张不可用本机演示数据、硬编码成功或预览回执代验。
 
 ## 更改记录
+
+- v0.21（2026-12-20）：增加 C36–C41，理清 C23 视图与开发编号，绑定 CT0–5 的跨仓验收。
+
+- v0.20（2026-12-19）：增加只读安全审计投影和 `tachyctl audit list`，明确 reference-only、无状态写入、无 mTLS 和非热路径边界。
+- v0.19（2026-12-19）：增加 TachyAware 路由证据只读投影和安全正确性优先的性能比较门。
 
 - v0.14（2026-12-19）：明确 Loom v0.5、Warp v0.3 为新执行契约入口，旧 Schema 仅保留兼容读取。
 
@@ -131,4 +147,3 @@ Console 的集群视图必须把 Tachy Data Layer 的标准对象和 Loom 的调
 - v0.16（2026-12-19）：增加 C22 端口与服务入口，统一 Console 7311、Loom 7312、Warp 7313、TachyInfer 7315，并把本机参考服务接入真实 JSON 请求校验。
 - v0.17（2026-12-19）：升级为商业级 Console UI 信息架构，增加 GPUWorks 风格全局导航、监控中心、算力资源、模型仓库、工厂、Data Layer、审计和受控 AI Assistant，并扩展本机只读 Read Model。
 - v0.18（2026-12-19）：确定 Console 归属 `tachyctl`，增加 `tachy-control` 事实适配、统一安全正确性闸门和性能比较阻断规则。
-

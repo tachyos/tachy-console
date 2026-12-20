@@ -1,6 +1,6 @@
 # Tachy Console Control API
 
-> 文内版本 **v0.5**（2026-12-19）。
+> 文内版本 **v0.6**（2026-12-20）。
 
 ## 核心规则
 
@@ -17,6 +17,13 @@ Query API 读取物化视图。Command API 异步、幂等、版本化、可过�
 ```text
 tachyctl cluster list
 tachyctl node list
+tachyctl provider list
+tachyctl route list
+tachyctl completion list
+tachyctl node preview-policy
+tachyctl --body-file FILE node register-preview
+tachyctl --body-file FILE node heartbeat-preview
+tachyctl audit list
 tachyctl health
 tachyctl verify ports
 tachyctl verify preflight
@@ -165,11 +172,11 @@ approval_requirement
 
 ## 审批规则
 
-- 低风险、可逆、范围明确的操作可以由确定性策略自动批准。
+- 低风险、可逆、范围明确的动作只有在显式委托及已验证的自动策略下才允许自动执行。当前本机参考审批逻辑不能证明自动授权。
 - 暂停、恢复、取消和重新排队默认保留人工可见性。
 - 跨 Cell 迁移、Profile 撤回、网络出口、权限、配额和外部副作用需要人工审批。
-- 高价值数据、跨租户资源和不可逆副作用需要双人审批。
-- 过期、撤销、目标版本变化或策略版本变化后重新检查。
+- High、Critical 必须由提议者之外的两名人类独立批准。涉及高价值数据、跨租户资源、权限、网络出口、Profile 撤回和不可逆副作用时至少按 High 处理。
+- 过期、撤销、目标版本或策略修订变化时旧批准失效。编辑后生成新意图，执行前重新检查。
 
 ## 事件
 
@@ -197,7 +204,7 @@ AuditCorrection
 - UI 使用分页、摘要和增量事件。
 - Command API 默认异步返回，不等待推理完成。
 - 模型 Worker 不占用 Token Provider 的 GPU 配额。
-- 控制台故障不影响已经授权的 Run。
+- 控制台故障期间，仅允许在仍然有效的本地授权、租约和额度内继续执行。
 - Data Layer 查询使用带版本和有效期的快照，不进入 Token、Decode 或 GPU 数据热路径。
 - `DataPerformanceCommitment` 必须携带需求引用、类别、环境纪元、布局指纹、校准引用、证据引用、签名、验证引用、前置条件摘要和过期时间。
 - `Reservation` 的违约只能触发预定义回退或重规划，不能改写 `Completion` 的正确性语义。
@@ -213,3 +220,37 @@ AuditCorrection
 - 配置文件是可导出、可审计和可重放的权威输入。图形和表单都必须回写为版本化文本或 JSON Patch。
 - 模型不能提供任意下载 URL、命令、私钥、临时令牌、来源白名单变更或自批准字段。
 - 激活失败、健康检查失败、摘要漂移、签名撤回和版本漂移必须进入可观察的失败或回滚状态。
+
+## 多租户扩展提案
+
+[租户治理](MULTI_TENANCY.md)复用 7311 服务与 `ControlCommand`，下列路由和 CLI 是 C36–41 的设计清单，当前未开放。
+
+```text
+GET  /v1/me/scopes
+GET  /v1/tenants
+GET  /v1/tenants/{tenant_id}
+GET  /v1/tenants/{tenant_id}/projects
+GET  /v1/tenants/{tenant_id}/memberships
+GET  /v1/tenants/{tenant_id}/delegations
+GET  /v1/tenants/{tenant_id}/quotas
+GET  /v1/tenants/{tenant_id}/isolation
+GET  /v1/tenants/{tenant_id}/usage
+GET  /v1/tenants/{tenant_id}/policy-status
+POST /v1/tenant-drafts/validate
+POST /v1/tenant-drafts/preview
+POST /v1/commands
+```
+
+| CLI 提案 | 服务端职责 |
+|---|---|
+| `tachyctl tenant list`、`tachyctl tenant describe` | 仅返回授权范围，逐项和计数均先过滤。命令行指定租户只是选择目标 |
+| `tachyctl tenant validate`、`tachyctl tenant preview` | 校验版本化文本、返回差异、影响、审批条件与有效期，无状态写入、无批准效力 |
+| `tachyctl quota show`、`tachyctl isolation verify`、`tachyctl usage report` | 显示当前版本与实际回执，保留未确认、迟到或缺证的状态 |
+
+沿用 `subject_ref` 标识目标租户或成员。`scope` 扩展项目、数据域、资源池、用途与受众。创建租户须先有平台级创建授权并分配不可复用的目标标识。`principal` 和委托链由认证层确定，客户端字段仅作一致性核对。服务器依据动作计算风险，绑定 `expected_version`、`policy_revision`、`expires_at`、`idempotency_key`、规范化差异摘要与回退范围。`approval_ref` 只能关联服务端验证过的审批集合，不能由模型自填。节点注册不授予项目权限。
+
+缺少认证时拒绝。无权访问具体对象与对象不存在采用一致的外部响应。仅向已授权主体返回版本或意图冲突。批准、提交、已接收和生效分别报告，重试前重验身份、范围、版本、撤销代次和期限。读缓存、游标、订阅与导出绑定授权快照，降权或切换时失效。旧客户端不能理解必需范围时只能拒绝或保持原有受限预览。
+
+## 更改记录
+
+- v0.6（2026-12-20）：补全现有只读命令，列出租户接口提案、命令绑定、审批与查询边界。

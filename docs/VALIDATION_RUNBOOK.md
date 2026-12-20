@@ -1,6 +1,6 @@
 # 本机控制面验证运行手册
 
-> 版本 v0.1，2026-12-19。
+> 文内版本 **v0.2**（2026-12-20）。
 
 ## 核心原则
 
@@ -19,11 +19,15 @@
 | 端口 | 7311、7312、7313、7315、7316、8520、8521、8522 的规范和启动检查 | localhost 健康检查可重复执行，`tachyctl verify ports` 覆盖控制面和数据语义入口 | 已完成本机服务验证 |
 | 拒绝路径 | 旧引用、半对引用、陈旧 epoch、跨租户、重复事实、过期租约等有负向测试 | 无效 JSON、未知计划、错误引用返回 4xx | 已完成已接入路径，命令拒绝待接入 |
 
-`tachyctl` 当前只读实现可以执行 `cluster list`、`node list`、`health`、`verify ports` 和 `verify preflight`。预检会如实报告身份、租户、持久化幂等、真实 Completion 和回滚尚未接入，并阻止性能比较。它不代表 Command API 已经生产化。
+`tachyctl` 当前可执行集群、节点、Provider、路由、完成、审计查询、节点预览与健康预检。完整只读清单见[控制接口](CONTROL_API.md)。预检会如实报告身份、租户、持久化幂等、真实 Completion 和回滚尚未接入，并阻止性能比较。它不代表 Command API 已经生产化。
 
 NodeAgent 注册和心跳当前只开放 preview。使用 `tachyctl --body-file FILE node register-preview` 或 `node heartbeat-preview` 可以验证租户、节点身份、版本、环境纪元、能力修订、幂等键和时间窗。preview 成功也必须返回 `state_written=false`、`mode=preview` 和 `mtls=not-connected`。它不会写入节点状态、签发证书或开放生产注册。完整请求格式、拒绝矩阵和操作步骤见 [`NODE_REGISTRATION_PREVIEW.md`](NODE_REGISTRATION_PREVIEW.md)。
 
 ## 验证顺序
+
+按 C34 顺序记录数据安全、权限、租户、计算正确性、版本、幂等、端口、纪元、fencing、Completion、回滚。参考服务仍缺生产身份、真实多租户隔离、计算验证及持久化执行证据。HTTP 成功或 `ok=true` 只表示返回了预检结果。当前联合脚本预期 `result=blocked`、`performance_comparison_allowed=false`，且 CLI 的预检应返回非零状态。禁止将脚本通过填成生产条件通过。
+
+后续[多租户验收](VALIDATION.md)须在隔离环境分别输入两租户同键、同项目改参、同租户跨项目、旧订阅、撤权重放与回滚，记录实际执行次数和资源余额。当前尚无 `tenant` 写命令，不能用演示站点的成功页面替代。
 
 ### 1. 契约验证
 
@@ -51,7 +55,7 @@ NodeAgent 注册和心跳当前只开放 preview。使用 `tachyctl --body-file 
 cargo test --manifest-path /Users/kongl/Documents/Axon/KVBox/tachy-console/Cargo.toml -p console-policy
 ```
 
-必须覆盖模型只能提议、模型不能批准自身提议、高风险操作需要两名不同人工主体、服务主体不能替代人工审批、跨范围主体被拒绝。真实服务验收需要 Command API 接入身份、租户、资源范围和策略版本之后再执行以下请求矩阵
+本机默认配置必须覆盖模型只能提议、模型不能批准自身提议、高风险操作需要两名不同人工主体、服务主体不能替代人工审批、跨范围主体被拒绝。真实服务验收需要 Command API 接入身份、租户、资源范围和策略版本之后再执行以下请求矩阵
 
 | 请求 | 预期 |
 | --- | --- |
@@ -149,3 +153,7 @@ bash tools/spark_capability_probe.sh
 ```
 
 目标可通过 `TACHY_SPARK_SSH_TARGET` 覆盖。探测结果只能作为 NodeAgent 注册前的能力事实，必须带观察时间、来源修订和环境纪元进入 Console Read Model，不能直接授予执行权限。
+
+## 更改记录
+
+- v0.2（2026-12-20）：补全参考预检的预期阻断、租户拒绝路径和性能比较前置条件。
