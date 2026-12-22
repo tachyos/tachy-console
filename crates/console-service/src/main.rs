@@ -1,62 +1,85 @@
 #![forbid(unsafe_code)]
-use std::io::{Read, Write};
+mod scoped;
+use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+fn wire(status: &str, content_type: &str, body: &str) -> Vec<u8> {
+    format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store, private\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; base-uri 'none'; frame-ancestors 'none'; connect-src 'self'; script-src 'self'; style-src 'self'; form-action 'none'\r\nConnection: close\r\n\r\n{body}",body.len()).into_bytes()
+}
 fn response(status: &str, value: serde_json::Value) -> Vec<u8> {
-    let body = value.to_string();
-    format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).into_bytes()
+    wire(status, "application/json", &value.to_string())
 }
 struct HttpRequest {
     method: String,
     path: String,
     body: Vec<u8>,
+    authorization: Option<String>,
+    host: String,
+    origin: Option<String>,
+    is_json: bool,
 }
+
 fn request(s: &mut TcpStream) -> Option<HttpRequest> {
+    const MAX_BODY: usize = 32 * 1024;
     let mut bytes = Vec::new();
-    let mut buf = [0_u8; 4096];
-    let (header_end, content_length) = loop {
+    let mut buf = [0u8; 4096];
+    let (mut req, body_start, body_len) = loop {
         let n = s.read(&mut buf).ok()?;
         if n == 0 {
             return None;
         }
         bytes.extend_from_slice(&buf[..n]);
-        if bytes.len() > 32 * 1024 {
+        let mut headers = [httparse::EMPTY_HEADER; 48];
+        let mut parsed = httparse::Request::new(&mut headers);
+        let pos = match parsed.parse(&bytes).ok()? {
+            httparse::Status::Partial if bytes.len() < 8192 => continue,
+            httparse::Status::Complete(pos) if pos <= 8192 => pos,
+            _ => return None,
+        };
+        let mut req = HttpRequest {
+            method: parsed.method?.into(),
+            path: parsed.path?.into(),
+            body: vec![],
+            authorization: None,
+            host: String::new(),
+            origin: None,
+            is_json: false,
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut length = 0;
+        for h in parsed.headers.iter() {
+            let name = h.name.to_ascii_lowercase();
+            let value = std::str::from_utf8(h.value).ok()?;
+            match name.as_str() {
+                "host" | "origin" | "authorization" | "content-length" | "content-type"
+                    if !seen.insert(name.clone()) =>
+                {
+                    return None;
+                }
+                "host" => req.host = value.into(),
+                "origin" => req.origin = Some(value.into()),
+                "authorization" => req.authorization = Some(value.into()),
+                "content-length" if value.bytes().all(|c| c.is_ascii_digit()) => {
+                    length = value.parse::<usize>().ok()?
+                }
+                "content-type" => req.is_json = value.eq_ignore_ascii_case("application/json"),
+                "content-length" | "transfer-encoding" | "x-tenant-id" | "x-project-id"
+                | "x-subject" | "x-role" | "x-verified" => return None,
+                _ => {}
+            }
+        }
+        if length > MAX_BODY || bytes.len() > pos + length {
             return None;
         }
-        if let Some(pos) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
-            let header = std::str::from_utf8(&bytes[..pos]).ok()?;
-            let length = header
-                .lines()
-                .find_map(|line| {
-                    let (name, value) = line.split_once(':')?;
-                    (name.eq_ignore_ascii_case("content-length"))
-                        .then(|| value.trim().parse::<usize>().ok())
-                        .flatten()
-                })
-                .unwrap_or(0);
-            if length > 32 * 1024 {
-                return None;
-            }
-            if bytes.len() >= pos + 4 + length {
-                break (pos, length);
-            }
-        }
+        break (req, pos, length);
     };
-    let header = std::str::from_utf8(&bytes[..header_end]).ok()?;
-    let line = header
-        .lines()
-        .next()?
-        .split_whitespace()
-        .collect::<Vec<_>>();
-    if line.len() < 2 {
-        return None;
-    }
-    Some(HttpRequest {
-        method: line[0].to_owned(),
-        path: line[1].to_owned(),
-        body: bytes[header_end + 4..header_end + 4 + content_length].to_vec(),
-    })
+    req.body.extend_from_slice(&bytes[body_start..]);
+    let already = req.body.len();
+    req.body.resize(body_len, 0);
+    s.read_exact(&mut req.body[already..]).ok()?;
+    Some(req)
 }
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -72,9 +95,10 @@ fn request_digest(body: &[u8]) -> String {
 }
 
 fn registration_preview(body: &[u8], observed_at_ms: u64) -> (String, serde_json::Value) {
-    let request = match serde_json::from_slice::<tachy_console_contracts::NodeRegistrationRequest>(
-        body,
-    ) {
+    let request = match tachy_console_contracts::json_object::<
+        tachy_console_contracts::NodeRegistrationRequest,
+    >(body)
+    {
         Ok(request) => request,
         Err(_) => {
             return (
@@ -120,9 +144,10 @@ fn registration_preview(body: &[u8], observed_at_ms: u64) -> (String, serde_json
 }
 
 fn heartbeat_preview(body: &[u8], observed_at_ms: u64) -> (String, serde_json::Value) {
-    let request = match serde_json::from_slice::<tachy_console_contracts::NodeHeartbeatRequest>(
-        body,
-    ) {
+    let request = match tachy_console_contracts::json_object::<
+        tachy_console_contracts::NodeHeartbeatRequest,
+    >(body)
+    {
         Ok(request) => request,
         Err(_) => {
             return (
@@ -338,7 +363,9 @@ fn handle(method: &str, path: &str, body: &[u8]) -> (String, serde_json::Value) 
         return heartbeat_preview(body, now_ms());
     }
     if method == "POST" && path == "/v1/plan/preview" {
-        let draft = match serde_json::from_slice::<tachy_console_contracts::PlanDraft>(body) {
+        let draft = match tachy_console_contracts::json_object::<tachy_console_contracts::PlanDraft>(
+            body,
+        ) {
             Ok(draft) => draft,
             Err(_) => {
                 return (
@@ -350,7 +377,7 @@ fn handle(method: &str, path: &str, body: &[u8]) -> (String, serde_json::Value) 
         return match tachy_console_api::compile_plan(&draft, now_ms()) {
             Ok(plan) => (
                 "200 OK".into(),
-                serde_json::json!({"ok":true,"plan_id":plan.plan_id,"mode":"preview","resource_lease":false}),
+                serde_json::json!({"ok":true,"plan_id":plan.plan_id,"mode":"preview","authority":"unscoped-reference-only","execution_allowed":false,"resource_lease":false}),
             ),
             Err(_) => (
                 "422 Unprocessable Entity".into(),
@@ -363,25 +390,137 @@ fn handle(method: &str, path: &str, body: &[u8]) -> (String, serde_json::Value) 
         serde_json::json!({"ok":false,"error":"not found"}),
     )
 }
-fn main() {
-    let port = std::env::var("TACHY_CONSOLE_PORT")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(7311);
-    let bind = std::env::var("TACHY_CONSOLE_BIND").unwrap_or_else(|_| "127.0.0.1".into());
-    let listener = TcpListener::bind((bind.as_str(), port)).expect("bind Console port");
-    eprintln!("tachy-console-service listen={bind}:{port}");
-    for mut stream in listener.incoming().flatten() {
-        if let Some(req) = request(&mut stream) {
-            let result = handle(&req.method, &req.path, &req.body);
-            let _ = stream.write_all(&response(&result.0, result.1));
+fn serve(
+    req: &HttpRequest,
+    preview: Option<&mut scoped::LocalPreview>,
+    actual_port: u16,
+) -> Vec<u8> {
+    if req.path.starts_with("/v1/scoped/") {
+        let (status, value) = match preview {
+            Some(local) => local.handle(req, now_ms()),
+            None => scoped::unavailable(),
+        };
+        return response(&status, value);
+    }
+    // Never silently downgrade a scoped operation to an anonymous fixture.
+    if req.authorization.is_some() {
+        let (status, value) = scoped::unavailable();
+        return response(&status, value);
+    }
+    if preview.is_some() && req.method == "GET" {
+        let asset = match req.path.as_str() {
+            "/tenancy" => Some((
+                "text/html; charset=utf-8",
+                include_str!("../../../ui/tenancy.html"),
+            )),
+            "/tenancy.js" => Some((
+                "text/javascript; charset=utf-8",
+                include_str!("../../../ui/tenancy.js"),
+            )),
+            "/tenancy.css" => Some((
+                "text/css; charset=utf-8",
+                include_str!("../../../ui/tenancy.css"),
+            )),
+            _ => None,
+        };
+        if let Some((kind, body)) = asset {
+            return wire("200 OK", kind, body);
         }
     }
+    let (status, mut value) = handle(&req.method, &req.path, &req.body);
+    if req.path == "/healthz" && req.method == "GET" {
+        value["port"] = serde_json::json!(actual_port);
+        value["tenant_preview"] = serde_json::json!(preview.is_some());
+    }
+    response(&status, value)
+}
+
+fn console_port(value: Result<String, std::env::VarError>) -> io::Result<u16> {
+    let raw = value.map(Some).or_else(|err| match err {
+        std::env::VarError::NotPresent => Ok(None),
+        std::env::VarError::NotUnicode(_) => Err(io::Error::other("invalid console port")),
+    })?;
+    tachy_control_http::port(
+        raw.as_deref().map(std::ffi::OsStr::new),
+        tachy_control_http::CONSOLE_PORT,
+    )
+    .map_err(|_| io::Error::other("invalid console port"))
+}
+
+fn main() -> io::Result<()> {
+    let port = console_port(std::env::var("TACHY_CONSOLE_PORT"))?;
+    let bind = std::env::var("TACHY_CONSOLE_BIND").unwrap_or_else(|_| "127.0.0.1".into());
+    let session_file = std::env::var_os("TACHY_CONSOLE_SYNTHETIC_SESSION_FILE");
+    if session_file.is_some() && bind != "127.0.0.1" {
+        return Err(scoped::disabled_on_invalid_configuration());
+    }
+    let listener = TcpListener::bind((bind.as_str(), port))?;
+    let mut preview = session_file
+        .map(|f| {
+            scoped::LocalPreview::bootstrap(
+                std::path::Path::new(&f),
+                &format!("{bind}:{port}"),
+                now_ms(),
+            )
+        })
+        .transpose()?;
+    eprintln!(
+        "tachy-console-service listen={bind}:{port} synthetic_preview={}",
+        preview.is_some()
+    );
+    for mut stream in listener.incoming().flatten() {
+        let timeout = Some(Duration::from_secs(3));
+        if stream.set_read_timeout(timeout).is_err() || stream.set_write_timeout(timeout).is_err() {
+            continue;
+        }
+        let result = match request(&mut stream) {
+            Some(req) => serve(&req, preview.as_mut(), port),
+            None => response(
+                "400 Bad Request",
+                serde_json::json!({"ok":false,"error":"invalid request"}),
+            ),
+        };
+        let _ = stream.write_all(&result);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_missing_port_defaults_and_explicit_ports_are_canonical() {
+        use std::env::VarError;
+        assert_eq!(console_port(Err(VarError::NotPresent)).unwrap(), 7311);
+        assert!(console_port(Err(VarError::NotUnicode(Default::default()))).is_err());
+        for bad in [
+            "",
+            " ",
+            "0",
+            "0000",
+            "+7311",
+            "07311",
+            "-1",
+            " 7311",
+            "7311 ",
+            "７３１１",
+            "7314",
+            "65536",
+            "7312",
+            "7313",
+            "7315",
+            "7316",
+            "8520",
+            "8521",
+            "8522",
+        ] {
+            assert!(console_port(Ok(bad.into())).is_err());
+        }
+        for valid in [1, 7311, 17626, 65535] {
+            assert_eq!(console_port(Ok(valid.to_string())).unwrap(), valid);
+        }
+    }
 
     fn registration_json() -> Vec<u8> {
         serde_json::to_vec(&serde_json::json!({

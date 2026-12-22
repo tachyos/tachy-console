@@ -8,6 +8,7 @@
 
 pub mod artifact;
 pub mod read_model;
+pub mod tenancy;
 
 use tachy_console_contracts::{ContractError, DeploymentPlan, PlanDraft};
 
@@ -21,9 +22,12 @@ pub enum PlannerError {
 /// It emits a plan only from validated references and never accepts commands.
 pub fn compile_plan(draft: &PlanDraft, now_ms: u64) -> Result<DeploymentPlan, PlannerError> {
     draft.validate(now_ms).map_err(PlannerError::InvalidDraft)?;
-    let artifact_digest = format!("sha256:artifact:{}", draft.model_artifact_ref);
+    // A v0.1 draft carries no membership, grant or verified artifact.
+    // Keep the ID in a disjoint preview namespace, even if the name matches.
+    let digest = draft.preview_digest().map_err(PlannerError::InvalidDraft)?;
+    let artifact_digest = format!("unverified:{}", draft.model_artifact_ref);
     let plan = DeploymentPlan {
-        plan_id: format!("plan:{}", draft.draft_id),
+        plan_id: format!("preview:{digest}"),
         draft_id: draft.draft_id.clone(),
         plan_revision: format!("{}:compiled", draft.policy_revision),
         artifact_digest,
@@ -32,7 +36,7 @@ pub fn compile_plan(draft: &PlanDraft, now_ms: u64) -> Result<DeploymentPlan, Pl
         inference_plan_ref: None,
         backend_variant_ref: None,
         policy_revision: draft.policy_revision.clone(),
-        signature_ref: format!("sig:plan:{}", draft.draft_id),
+        signature_ref: "unsigned:legacy-preview".into(),
     };
     plan.validate().map_err(PlannerError::InvalidPlan)?;
     Ok(plan)

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>租户与项目 · Tachy Console</title>
+  <link rel="stylesheet" href="/tenancy.css">
+  <script src="/tenancy.js" defer></script>
+</head>
+<body>
+  <header><span class="brand"><b>T</b> Tachy Console</span><a id="home" href="http://127.0.0.1:7316/" rel="noreferrer">← 返回集群概览</a><span>本机预览</span><span class="end" id="identity">尚未连接</span></header>
+  <main>
+    <div class="headline"><div><small>GOVERNANCE / WORKSPACES</small><h1>租户与项目</h1></div>
+      <button id="disconnect" hidden>清除会话</button></div>
+    <p>仅展示合成数据。所有预览均不分配资源，不启动模型，不执行节点操作。</p>
+    <div class="notice" role="status" id="notice">请选择本机 Console 启动时生成的会话文件。</div>
+    <section id="connect"><h2>连接本机预览</h2>
+      <label for="file">会话文件</label> <input id="file" type="file">
+      <p>仅使用本机服务生成的临时文件。请勿选择访问密钥或生产凭据。</p>
+    </section>
+    <section id="workspace" hidden>
+      <h2>工作范围</h2><div id="choices" class="choices"></div>
+    </section>
+    <section id="detail" hidden>
+      <div class="headline"><h2 id="scope"></h2><button id="refresh">刷新</button></div>
+      <p id="scope-meta"></p>
+      <nav aria-label="查看授权数据">
+        <button data-query="overview">工厂</button><button data-query="quality">用量与质量</button><button data-query="nodes">节点</button><button data-query="providers">Provider</button><button data-query="routes">路由</button><button data-query="completions">Completion</button><button data-query="audit">审计样例</button>
+      </nav>
+      <div id="quality" hidden>
+        <div id="quality-cards"></div>
+        <p>样例来自 Loom 质量账本。合格产出按最新评价计算，撤回、拒绝和取消均保留已消耗的资源。刷新不会重复计费。</p>
+      </div>
+      <div id="data-table" class="table"><table><thead><tr><th>对象</th><th>Cell</th><th>状态</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <p id="summary"></p>
+      <details id="studio">
+        <summary>预览项目计划</summary>
+        <p>输入 PlanDraft JSON。系统只在当前项目验证计划，保留内存中的幂等摘要。切换项目后将清空草稿。</p>
+        <label for="draft">计划草稿</label><textarea id="draft" rows="10" spellcheck="false" autocomplete="off"></textarea>
+        <button id="preview">验证并预览</button><p id="result" role="status"></p>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

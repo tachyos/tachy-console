@@ -5,8 +5,12 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::HashSet;
+pub mod tenancy;
+
+use std::collections::HashMap;
 use std::fmt;
+use std::sync::{Arc, Mutex};
+use tachy_contract_ref::valid_identifier;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PolicyError {
@@ -33,6 +37,7 @@ impl std::error::Error for PolicyError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrincipalType {
+    Node,
     Human,
     ModelAgent,
     Service,
@@ -50,6 +55,38 @@ pub enum RiskLevel {
     Medium,
     High,
     Critical,
+}
+
+impl RiskLevel {
+    pub fn required_approvals(self) -> usize {
+        match self {
+            Self::High | Self::Critical => 2,
+            Self::Low | Self::Medium => 1,
+        }
+    }
+
+    fn check_reviewer(
+        self,
+        proposer_id: &str,
+        kind: PrincipalType,
+        reviewer_id: &str,
+    ) -> Result<(), PolicyError> {
+        if !valid_identifier(reviewer_id) || !valid_identifier(proposer_id) {
+            return Err(PolicyError::MissingSubject);
+        }
+        match kind {
+            PrincipalType::Node => return Err(PolicyError::InvalidAction),
+            PrincipalType::ModelAgent => return Err(PolicyError::ModelCannotDirectlyExecute),
+            _ => {}
+        }
+        if kind != PrincipalType::Human {
+            return Err(PolicyError::HumanApprovalRequired);
+        }
+        if reviewer_id == proposer_id {
+            return Err(PolicyError::SamePrincipalApproval);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,7 +156,19 @@ impl ControlProposal {
     }
 
     pub fn policy_check(&mut self, now_ms: u64, current_version: &str) -> Result<(), PolicyError> {
-        if self.subject_ref.is_empty() || self.rollback.is_empty() {
+        if self.principal.principal_type == PrincipalType::Node {
+            return Err(PolicyError::InvalidAction);
+        }
+        if self.proposal_id.starts_with("preview:") || self.subject_ref.starts_with("preview:") {
+            return Err(PolicyError::InvalidAction);
+        }
+        if !valid_identifier(&self.proposal_id)
+            || !valid_identifier(&self.principal.id)
+            || !valid_identifier(&self.subject_ref)
+            || !valid_identifier(&self.policy_revision)
+            || !valid_identifier(&self.target_version)
+            || self.rollback.trim().is_empty()
+        {
             return Err(PolicyError::MissingSubject);
         }
         if now_ms >= self.expires_at_ms {
@@ -150,17 +199,40 @@ pub struct ApprovalDecision {
     pub expires_at_ms: u64,
 }
 
+/// The legacy simulator cannot mint a Console grant or issue a command.
+/// Keep an exact copy so a caller editing a public field or replaying a stale
+/// state cannot transfer votes or skip a transition. Clones share this ledger.
+#[derive(Debug)]
+struct LocalReview {
+    proposal: ControlProposal,
+    approvals: Vec<(String, String)>,
+    earliest_expiry_ms: u64,
+    last_change_ms: u64,
+}
+
+impl LocalReview {
+    fn check(&self, proposal: &ControlProposal, now_ms: u64) -> Result<(), PolicyError> {
+        if &self.proposal != proposal {
+            return Err(PolicyError::StaleVersion);
+        }
+        if now_ms < self.last_change_ms || now_ms >= self.earliest_expiry_ms {
+            return Err(PolicyError::Expired);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PolicyEngine {
     pub current_version: String,
-    approvals: HashSet<(String, String)>,
+    reviews: Arc<Mutex<HashMap<String, LocalReview>>>,
 }
 
 impl PolicyEngine {
     pub fn new(current_version: impl Into<String>) -> Self {
         Self {
             current_version: current_version.into(),
-            approvals: HashSet::new(),
+            reviews: Arc::default(),
         }
     }
 
@@ -172,6 +244,7 @@ impl PolicyEngine {
     ) -> Result<(), PolicyError> {
         if proposal.proposal_id != decision.proposal_id
             || proposal.target_version != decision.expected_version
+            || proposal.target_version != self.current_version
         {
             return Err(PolicyError::StaleVersion);
         }
@@ -181,42 +254,55 @@ impl PolicyEngine {
         if !matches!(
             proposal.state,
             ProposalState::AwaitingHuman | ProposalState::PolicyChecked
-        ) {
+        ) || !valid_identifier(&decision.approval_id)
+        {
             return Err(PolicyError::InvalidState);
         }
-        if !decision.approved {
-            proposal.state = ProposalState::Rejected;
-            return Ok(());
-        }
-        if matches!(decision.principal.principal_type, PrincipalType::ModelAgent) {
-            return Err(PolicyError::ModelCannotDirectlyExecute);
-        }
-        if matches!(proposal.risk, RiskLevel::High | RiskLevel::Critical) {
-            if !matches!(decision.principal.principal_type, PrincipalType::Human) {
-                return Err(PolicyError::HumanApprovalRequired);
+        proposal.risk.check_reviewer(
+            &proposal.principal.id,
+            decision.principal.principal_type,
+            &decision.principal.id,
+        )?;
+        let mut ledger = self.reviews.lock().map_err(|_| PolicyError::InvalidState)?;
+        if let Some(review) = ledger.get(&proposal.proposal_id) {
+            review.check(proposal, now_ms)?;
+            if review
+                .approvals
+                .iter()
+                .any(|(id, actor)| id == &decision.approval_id || actor == &decision.principal.id)
+            {
+                return Err(PolicyError::DuplicateApproval);
             }
-            if decision.principal.id == proposal.principal.id {
-                return Err(PolicyError::SamePrincipalApproval);
-            }
-        }
-        let key = (proposal.proposal_id.clone(), decision.principal.id.clone());
-        if !self.approvals.insert(key) {
-            return Err(PolicyError::DuplicateApproval);
-        }
-        let approvals = self
-            .approvals
-            .iter()
-            .filter(|(proposal_id, _)| proposal_id == &proposal.proposal_id)
-            .count();
-        let required = match proposal.risk {
-            RiskLevel::High | RiskLevel::Critical => 2,
-            RiskLevel::Low | RiskLevel::Medium => 1,
-        };
-        proposal.state = if approvals >= required {
-            ProposalState::Approved
         } else {
-            ProposalState::AwaitingHuman
+            let mut expected = proposal.clone();
+            expected.policy_check(now_ms, &self.current_version)?;
+            if expected.state != proposal.state {
+                return Err(PolicyError::InvalidState);
+            }
+        }
+        let review = ledger
+            .entry(proposal.proposal_id.clone())
+            .or_insert_with(|| LocalReview {
+                proposal: proposal.clone(),
+                approvals: Vec::new(),
+                earliest_expiry_ms: proposal.expires_at_ms,
+                last_change_ms: now_ms,
+            });
+        review.earliest_expiry_ms = review.earliest_expiry_ms.min(decision.expires_at_ms);
+        review.last_change_ms = now_ms;
+        proposal.state = if decision.approved {
+            review
+                .approvals
+                .push((decision.approval_id, decision.principal.id));
+            if review.approvals.len() >= proposal.risk.required_approvals() {
+                ProposalState::Approved
+            } else {
+                ProposalState::AwaitingHuman
+            }
+        } else {
+            ProposalState::Rejected
         };
+        review.proposal.state = proposal.state;
         Ok(())
     }
 
@@ -235,19 +321,17 @@ impl PolicyEngine {
         if proposal.state != ProposalState::Approved {
             return Err(PolicyError::ApprovalRequired);
         }
-        let approvals = self
-            .approvals
-            .iter()
-            .filter(|(proposal_id, _)| proposal_id == &proposal.proposal_id)
-            .count();
-        let required = match proposal.risk {
-            RiskLevel::High | RiskLevel::Critical => 2,
-            RiskLevel::Low | RiskLevel::Medium => 1,
-        };
-        if approvals < required {
+        let mut ledger = self.reviews.lock().map_err(|_| PolicyError::InvalidState)?;
+        let review = ledger
+            .get_mut(&proposal.proposal_id)
+            .ok_or(PolicyError::ApprovalRequired)?;
+        review.check(proposal, now_ms)?;
+        if review.approvals.len() < proposal.risk.required_approvals() {
             return Err(PolicyError::ApprovalRequired);
         }
         proposal.state = ProposalState::Executing;
+        review.proposal.state = proposal.state;
+        review.last_change_ms = now_ms;
         Ok(())
     }
 
@@ -256,7 +340,14 @@ impl PolicyEngine {
         proposal: &mut ControlProposal,
         verified: bool,
     ) -> Result<(), PolicyError> {
-        if proposal.state != ProposalState::Executing {
+        let mut ledger = self.reviews.lock().map_err(|_| PolicyError::InvalidState)?;
+        let review = ledger
+            .get_mut(&proposal.proposal_id)
+            .ok_or(PolicyError::InvalidState)?;
+        if proposal.state != ProposalState::Executing
+            || review.proposal != *proposal
+            || proposal.target_version != self.current_version
+        {
             return Err(PolicyError::InvalidState);
         }
         proposal.state = if verified {
@@ -264,6 +355,7 @@ impl PolicyEngine {
         } else {
             ProposalState::Uncertain
         };
+        review.proposal.state = proposal.state;
         Ok(())
     }
 }
@@ -482,5 +574,117 @@ mod tests {
             engine.approve(&mut proposal, self_approval, 20),
             Err(PolicyError::SamePrincipalApproval)
         );
+    }
+
+    #[test]
+    fn local_decisions_match_the_full_proposal_and_expire_at_the_earliest_deadline() {
+        let mut engine = PolicyEngine::new("v1");
+        let mut cmd = ControlProposal::new(
+            "p1",
+            human("owner"),
+            "run:1",
+            CommandAction::PauseRun,
+            "v1",
+            RiskLevel::High,
+            100,
+        );
+        cmd.policy_check(1, "v1").unwrap();
+        let first = ApprovalDecision {
+            approval_id: "first".into(),
+            proposal_id: "p1".into(),
+            principal: human("alice"),
+            approved: true,
+            expected_version: "v1".into(),
+            expires_at_ms: 20,
+        };
+        let second = ApprovalDecision {
+            approval_id: "second".into(),
+            principal: human("bob"),
+            expires_at_ms: 80,
+            ..first.clone()
+        };
+        engine.approve(&mut cmd, first.clone(), 3).unwrap();
+        let mut edited = cmd.clone();
+        edited.action = CommandAction::CancelRun;
+        assert_eq!(
+            engine.approve(&mut edited, second.clone(), 4),
+            Err(PolicyError::StaleVersion)
+        );
+        let mut repeated = second.clone();
+        repeated.approval_id = first.approval_id;
+        assert_eq!(
+            engine.approve(&mut cmd, repeated, 4),
+            Err(PolicyError::DuplicateApproval)
+        );
+        engine.approve(&mut cmd, second, 5).unwrap();
+        let mut changed = cmd.clone();
+        changed.policy_revision = "policy-other".into();
+        assert_eq!(
+            engine.begin_execution(&mut changed, 6, "v1"),
+            Err(PolicyError::StaleVersion)
+        );
+        assert_eq!(
+            engine.begin_execution(&mut cmd, 20, "v1"),
+            Err(PolicyError::Expired)
+        );
+    }
+
+    #[test]
+    fn local_simulation_rejects_forged_state_replay_and_non_independent_votes() {
+        let mut engine = PolicyEngine::new("old");
+        let mut cmd = ControlProposal::new(
+            "p1",
+            human("owner"),
+            "run:1",
+            CommandAction::PauseRun,
+            "v1",
+            RiskLevel::Low,
+            100,
+        );
+        cmd.policy_check(1, "v1").unwrap();
+        let mut decision = ApprovalDecision {
+            approval_id: "first".into(),
+            proposal_id: "p1".into(),
+            principal: human("alice"),
+            approved: true,
+            expected_version: "v1".into(),
+            expires_at_ms: 20,
+        };
+        assert_eq!(
+            engine.approve(&mut cmd, decision.clone(), 3),
+            Err(PolicyError::StaleVersion)
+        );
+        engine.current_version = "v1".into();
+        for subject in [
+            human("owner"),
+            human(""),
+            human(" alice"),
+            model(),
+            Principal {
+                principal_type: PrincipalType::Service,
+                id: "observer".into(),
+            },
+        ] {
+            let mut invalid = decision.clone();
+            invalid.principal = subject;
+            assert!(engine.approve(&mut cmd, invalid.clone(), 4).is_err());
+            invalid.approved = false;
+            assert!(engine.approve(&mut cmd, invalid, 4).is_err());
+            assert_eq!(cmd.state, ProposalState::PolicyChecked);
+        }
+        let mut forged = cmd.clone();
+        forged.state = ProposalState::Executing;
+        assert!(engine.verify(&mut forged, true).is_err());
+        engine.approve(&mut cmd, decision.clone(), 5).unwrap();
+        let mut copy = cmd.clone();
+        engine.begin_execution(&mut cmd, 6, "v1").unwrap();
+        assert!(engine.clone().begin_execution(&mut copy, 6, "v1").is_err());
+        engine.verify(&mut cmd, false).unwrap();
+        assert_eq!(cmd.state, ProposalState::Uncertain);
+        copy.state = ProposalState::Executing;
+        assert!(engine.verify(&mut copy, true).is_err());
+        decision.approved = false;
+        copy.state = ProposalState::PolicyChecked;
+        assert!(engine.approve(&mut copy, decision, 8).is_err());
     }
 }

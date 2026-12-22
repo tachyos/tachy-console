@@ -1,48 +1,181 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 077
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+if [[ -n "${CARGO_TARGET_DIR:-}" && "$CARGO_TARGET_DIR" != /* ]]; then
+  export CARGO_TARGET_DIR="$PWD/$CARGO_TARGET_DIR"
+fi
+cd "$ROOT"
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SERVICE="${ROOT}/target/debug/tachy-console-service"
-CLI="${ROOT}/target/debug/tachyctl"
-PORT="${TACHY_CONSOLE_PREVIEW_PORT:-7311}"
-TMP="${TMPDIR:-/tmp}/tachy-node-preview-${$}"
-mkdir -p "$TMP"
-cleanup() {
-  if [[ -n "${PID:-}" ]]; then kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; fi
-  rm -rf "$TMP"
-}
-trap cleanup EXIT
+# One owned loopback child serves the node, policy and audit matrices.
+# Read Cargo's artifacts so custom target directories work without guessing.
+exec python3 -I - <<'PY'
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import socket
+import subprocess
+import tempfile
+import time
 
-cargo build --manifest-path "$ROOT/Cargo.toml" -p tachy-console-service -p tachyctl >/dev/null
+HOST = "127.0.0.1"
 
-cat >"$TMP/register.json" <<'JSON'
-{"cluster_id":"local-dev","tenant_id":"tenant-a","node_id":"m6-local","node_identity":"node:m6-local:key-1","node_agent_version":"node-agent.v0.1","environment_epoch":"env-local-1","capability_revision":"cap:metal:v1","idempotency_key":"idem:register:m6-local:preview","token_proof":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","request_version":"tachy-node-enrollment.v0.1","observed_at_ms":1797690641000}
-JSON
-cat >"$TMP/heartbeat.json" <<'JSON'
-{"cluster_id":"local-dev","tenant_id":"tenant-a","node_id":"m6-local","node_identity":"node:m6-local:key-1","node_agent_version":"node-agent.v0.1","environment_epoch":"env-local-1","capability_revision":"cap:metal:v1","status":"ready","idempotency_key":"idem:heartbeat:m6-local:preview","request_version":"tachy-node-heartbeat.v0.1","observed_at_ms":1797690641000}
-JSON
 
-TACHY_CONSOLE_PORT="$PORT" "$SERVICE" >"$TMP/service.log" 2>&1 &
-PID=$!
-sleep 0.2
+def require(ok, label):
+    if not ok:
+        raise SystemExit("FAIL " + label)
 
-"$CLI" --url "http://127.0.0.1:${PORT}" --json --body-file "$TMP/register.json" node register-preview | tee "$TMP/register.out" | grep -q '"state_written": false'
-"$CLI" --url "http://127.0.0.1:${PORT}" --json --body-file "$TMP/heartbeat.json" node heartbeat-preview | tee "$TMP/heartbeat.out" | grep -q '"mtls": "not-connected"'
 
-python3 - "$TMP/register.json" "$TMP/bad.json" <<'PY'
-import json, sys
-value = json.load(open(sys.argv[1]))
-value["tenant_id"] = ""
-json.dump(value, open(sys.argv[2], "w"))
+def preview_port():
+    raw = os.environ.get("TACHY_CONSOLE_PREVIEW_PORT")
+    if raw is not None:
+        require(re.fullmatch(r"[1-9][0-9]{0,4}", raw) and "4" not in raw
+                and int(raw) <= 65535, "invalid TACHY_CONSOLE_PREVIEW_PORT")
+    # Some kernels allocate consecutive ports. An entire run of port-zero
+    # probes may contain the forbidden digit, so sample the dynamic range.
+    for _ in range(64):
+        port = int(raw) if raw is not None else 50000 + secrets.randbelow(15000)
+        if "4" in str(port):
+            continue
+        with socket.socket() as probe:
+            try:
+                # Like TcpListener, tolerate a prior run's TIME_WAIT, but
+                # never share the port with a listener (no SO_REUSEPORT).
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                probe.bind((HOST, port))
+                probe.listen(1)
+            except OSError as error:
+                if raw is None:
+                    continue
+                raise SystemExit(f"FAIL Console preview port unavailable ({raw}): {error}") from error
+            return port
+    raise SystemExit("FAIL no suitable Console preview port")
+
+
+port = preview_port()
+artifacts = subprocess.run(
+    ["cargo", "build", "--locked", "--offline", "--message-format=json-render-diagnostics",
+     "-p", "tachy-console-service", "-p", "tachyctl", "--bins"],
+    check=True, stdout=subprocess.PIPE,
+)
+bins = {item["target"]["name"]: item["executable"]
+        for item in map(json.loads, artifacts.stdout.splitlines())
+        if item["reason"] == "compiler-artifact" and item.get("executable")}
+
+# The probe is not a reservation. Only an exact post-bind message from this
+# process permits the first request. A racing bind must fail without probing
+# any service already listening on the port.
+env = dict(os.environ, TACHY_CONSOLE_BIND=HOST, TACHY_CONSOLE_PORT=str(port))
+env.pop("TACHY_CONSOLE_SYNTHETIC_SESSION_FILE", None)
+
+
+def interrupt(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
+def running():
+    require(child.poll() is None, f"Console child exited on {HOST}:{port}")
+
+
+def get(path):
+    running()
+    connection = http.client.HTTPConnection(HOST, port, timeout=3)
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        require(response.status == 200, "HTTP " + path)
+        data = response.read(1_048_577)
+        require(len(data) <= 1_048_576, "oversized " + path)
+        value = json.loads(data)
+    finally:
+        connection.close()
+    running()
+    return value
+
+
+def node(command, record, reject=False):
+    running()
+    path = directory / "request.json"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    result = subprocess.run(
+        [bins["tachyctl"], "--url", f"http://{HOST}:{port}", "--json",
+         "--body-file", str(path), "node", command],
+        capture_output=True, timeout=6,
+    )
+    running()
+    output = result.stdout + result.stderr
+    require(not re.search(rb"token_proof|bootstrap_token|private_key|secret", output, re.I),
+            "sensitive registration material echoed by tachyctl")
+    if reject:
+        require(result.returncode != 0 and b"rejected-before-state-write" in output,
+                "invalid tenant was not rejected before state write")
+        return
+    require(result.returncode == 0, command)
+    value = json.loads(result.stdout)
+    require(value["ok"] is True and value["accepted"] is True
+            and value["state_written"] is False and value["mtls"] == "not-connected",
+            command + " response")
+
+
+def matrix():
+    health = get("/healthz")
+    require(health["service"] == "tachy-console" and health["ok"] is True
+            and health["control_only"] is True and health["port"] == port
+            and health["tenant_preview"] is False, "unexpected Console identity")
+    base = dict(cluster_id="local-dev", tenant_id="tenant-a", node_id="m6-local",
+                node_identity="node:m6-local:key-1", node_agent_version="node-agent.v0.1",
+                environment_epoch="env-local-1", capability_revision="cap:metal:v1",
+                observed_at_ms=time.time_ns() // 1_000_000)
+    register = dict(base, idempotency_key="idem:register:m6-local:preview",
+                    request_version="tachy-node-enrollment.v0.1", token_proof="sha256:" + "a" * 64)
+    heartbeat = dict(base, idempotency_key="idem:heartbeat:m6-local:preview",
+                     request_version="tachy-node-heartbeat.v0.1", status="ready")
+    node("register-preview", register)
+    node("heartbeat-preview", heartbeat)
+    node("register-preview", dict(register, tenant_id=""), reject=True)
+
+    policy = get("/v1/nodes/preview-policy")
+    require(policy["ok"] is True and policy["mode"] == "preview-policy"
+            and policy["state_written"] is False and policy["mtls"] == "not-connected"
+            and policy["production_registration"] == "unavailable", "node preview policy")
+    audit = get("/v1/audit-events")
+    meta = audit["meta"]
+    events = audit["events"]
+    require(audit["ok"] is True and audit["mode"] == "reference-audit-projection"
+            and meta["materialized"] is False and meta["state_written"] is False
+            and meta["mtls"] == "not-connected" and isinstance(events, list) and events
+            and all(event["state_written"] is False and event["authority"] == "reference-only"
+                    for event in events), "audit projection")
+
+
+with tempfile.TemporaryDirectory(prefix="tachy-node-preview-") as tmp:
+    directory = Path(tmp)
+    log = directory / "service.log"
+    with log.open("xb") as output:
+        child = subprocess.Popen([bins["tachy-console-service"]], env=env,
+                                 stdout=output, stderr=subprocess.STDOUT)
+        try:
+            for sig in (signal.SIGTERM, signal.SIGHUP):
+                signal.signal(sig, interrupt)
+            marker = f"tachy-console-service listen={HOST}:{port} synthetic_preview=false"
+            deadline = time.monotonic() + 5
+            while marker not in log.read_text(encoding="utf-8").splitlines():
+                running()
+                require(time.monotonic() < deadline, "Console bind timeout")
+                time.sleep(0.025)
+            matrix()
+        finally:
+            if child.poll() is None:
+                child.terminate()
+            try:
+                child.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait(timeout=3)
+print("PASS node registration and heartbeat preview safety matrix")
+print("PASS node preview policy and audit projection")
 PY
-if "$CLI" --url "http://127.0.0.1:${PORT}" --json --body-file "$TMP/bad.json" node register-preview >"$TMP/bad.out" 2>&1; then
-  echo "FAIL invalid tenant accepted" >&2
-  exit 1
-fi
-grep -q 'rejected-before-state-write' "$TMP/bad.out"
-if grep -Eiq 'token_proof|bootstrap_token|private_key|secret' "$TMP/register.out" "$TMP/heartbeat.out" "$TMP/bad.out"; then
-  echo "FAIL sensitive registration material echoed by tachyctl" >&2
-  exit 1
-fi
-
-printf '%s\n' 'PASS node registration and heartbeat preview safety matrix'

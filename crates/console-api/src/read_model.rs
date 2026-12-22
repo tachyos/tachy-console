@@ -3,6 +3,10 @@
 //! This is a Console query model. It carries source and freshness metadata and
 //! never becomes authority for leases, routing, Completion, or payload data.
 
+mod scoped;
+pub use scoped::ScopedRow;
+pub(crate) use scoped::SyntheticViews;
+
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]

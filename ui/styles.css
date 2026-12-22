@@ -46,3 +46,7 @@
 @media (max-width:1320px) { .storage-grid { grid-template-columns:repeat(3,minmax(180px,1fr)); } .pull-form { grid-template-columns:1fr 1.5fr 1fr 1fr; } .pull-form button { grid-column:span 4; } }
 @media (max-width:1100px) { .content { width:calc(100vw - 200px); } .storage-grid { grid-template-columns:repeat(2,minmax(180px,1fr)); } .contract-list { grid-template-columns:1fr; } }
 @media (max-width:780px) { .content { width:100vw; } .storage-grid { grid-template-columns:1fr; } .pull-form { grid-template-columns:1fr; } .pull-form button { grid-column:auto; } .data-flow-arrow { display:none; } }
+
+#tenancy-entry[hidden] { display:none; }
+#tenancy-entry { text-decoration:none; border:1px solid transparent; border-radius:7px; }
+#tenancy-entry:focus-visible { outline:2px solid var(--red); }

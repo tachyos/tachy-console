@@ -11,6 +11,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -23,6 +25,8 @@ MODEL = os.environ.get("TACHY_DEMO_MODEL", "qwen2.5:0.5b")
 OLLAMA = "http://127.0.0.1:11434"
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / "ui"
+NODE_REGISTRY = Path(os.environ.get("TACHY_NODE_REGISTRY") or (ROOT / "run" / "enrolled-nodes.json"))
+NODE_REGISTRY_LOCK = threading.Lock()
 MAX_BODY = 32 * 1024
 MAX_PROMPT = 4000
 REQUIRED = (
@@ -54,6 +58,160 @@ def read_json(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("request body must be a JSON object")
     return value
+
+
+
+def load_node_registry() -> dict[str, Any]:
+    """Read the demo-scoped node enrollment registry. Missing or corrupt files mean no enrollments."""
+    try:
+        value = json.loads(NODE_REGISTRY.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def registered_node(node_id: str) -> dict[str, Any] | None:
+    entry = load_node_registry().get("nodes", {}).get(node_id)
+    return entry if isinstance(entry, dict) else None
+
+
+def save_node_registry(registry: dict[str, Any]) -> None:
+    NODE_REGISTRY.parent.mkdir(parents=True, exist_ok=True)
+    tmp = NODE_REGISTRY.with_name(NODE_REGISTRY.name + ".tmp")
+    tmp.write_text(json.dumps(registry, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, NODE_REGISTRY)
+
+
+def summarize_capabilities(capabilities: dict[str, Any]) -> dict[str, Any]:
+    smi = str(capabilities.get("nvidia_smi") or "")
+    parts = [part.strip() for part in smi.split(",")]
+    gpu_model = parts[0] if parts and parts[0] else "unknown"
+    memory_total = parts[1] if len(parts) > 1 and parts[1] else "unknown"
+    memory_total_reported = None if memory_total.upper() in {"[N/A]", "N/A", "NONE", "NOT SUPPORTED", "UNKNOWN"} else memory_total
+    driver = parts[2] if len(parts) > 2 and parts[2] else "unknown"
+    nvcc = str(capabilities.get("cuda_nvcc") or "")
+    release = re.search(r"release ([0-9.]+)", nvcc)
+    build = re.search(r"(V[0-9.]+)", nvcc)
+    cuda = "unknown"
+    if release:
+        cuda = release.group(1) + (f" ({build.group(1)})" if build else "")
+    try:
+        observed_at_ms = int(capabilities.get("observed_at_ms") or 0)
+    except (TypeError, ValueError):
+        observed_at_ms = 0
+    system_memory_total_kib = capabilities.get("system_memory_total_kib")
+    if not isinstance(system_memory_total_kib, int) or isinstance(system_memory_total_kib, bool) or system_memory_total_kib <= 0:
+        system_memory_total_kib = None
+    system_memory_total_gib = round(system_memory_total_kib / (1024 * 1024), 1) if system_memory_total_kib else None
+    return {
+        "hostname": str(capabilities.get("hostname") or "unknown"),
+        "platform": str(capabilities.get("platform") or "unknown"),
+        "machine": str(capabilities.get("machine") or "unknown"),
+        "python": str(capabilities.get("python") or "unknown"),
+        "gpu_model": gpu_model,
+        "memory_total": memory_total,
+        "memory_total_reported": memory_total_reported,
+        "system_memory_total_kib": system_memory_total_kib,
+        "system_memory_total_gib": system_memory_total_gib,
+        "system_memory_source": str(capabilities.get("system_memory_source") or "unavailable"),
+        "driver": driver,
+        "cuda": cuda,
+        "observed_at_ms": observed_at_ms,
+    }
+
+
+def node_memory_facts(summary: dict[str, Any]) -> dict[str, Any]:
+    """Keep dedicated VRAM and OS-visible unified memory as separate facts.
+
+    GB10 reports [N/A] for memory.total through NVML. That is an unreported
+    value, not zero capacity; the OS-visible total from /proc/meminfo is the
+    shared unified memory pool and must not be labeled as dedicated VRAM.
+    """
+    raw_total = str(summary.get("memory_total") or "unknown")
+    reported = summary.get("memory_total_reported")
+    gib = summary.get("system_memory_total_gib")
+    has_system_memory = isinstance(gib, (int, float)) and gib > 0
+    vram_text = f"显存总量 {reported}" if reported else f"显存总量未上报（驱动返回 {raw_total}）"
+    unified_text = f"系统统一内存 {gib} GiB（非独立显存）" if has_system_memory else None
+    combined_text = vram_text + (f" · {unified_text}" if unified_text else "")
+    return {
+        "vram_reported": bool(reported),
+        "has_system_memory": has_system_memory,
+        "gib": gib,
+        "vram_text": vram_text,
+        "unified_text": unified_text,
+        "combined_text": combined_text,
+        "source": str(summary.get("system_memory_source") or "unavailable"),
+    }
+
+
+def register_node(payload: dict[str, Any]) -> dict[str, Any]:
+    """Demo-scoped node-initiated enrollment. Writes only the local demo registry, never a token or certificate."""
+    cluster_id = payload.get("cluster_id")
+    node_id = payload.get("node_id")
+    token = payload.get("bootstrap_token")
+    nonce = payload.get("nonce")
+    capabilities = payload.get("capabilities", {})
+    if not isinstance(cluster_id, str) or not cluster_id:
+        raise ValueError("cluster_id and node_id are required")
+    if not isinstance(node_id, str) or not node_id or len(node_id) > 128 or not all(ch.isalnum() or ch in "._-" for ch in node_id):
+        raise ValueError("cluster_id and node_id are required")
+    if not isinstance(token, str) or not token.startswith("tachy-bootstrap-") or len(token) < 24:
+        raise ValueError("invalid or expired bootstrap token")
+    if not isinstance(nonce, str) or len(nonce) < 16:
+        raise ValueError("nonce must contain at least 16 characters")
+    if not isinstance(capabilities, dict):
+        raise ValueError("capabilities must be an object")
+    summary = summarize_capabilities(capabilities)
+    now_ms = int(time.time() * 1000)
+    observed_at_ms = summary["observed_at_ms"] or now_ms
+    with NODE_REGISTRY_LOCK:
+        registry = load_node_registry()
+        nodes = registry.get("nodes")
+        if not isinstance(nodes, dict):
+            nodes = registry["nodes"] = {}
+        previous = nodes.get(node_id) if isinstance(nodes.get(node_id), dict) else {}
+        sequence = int(previous.get("enrollment_sequence", 0)) + 1
+        entry = {
+            "cluster_id": cluster_id,
+            "node_id": node_id,
+            "node_identity": f"node:{node_id}:{summary['hostname']}",
+            "node_agent_version": "tachy-node-register.v0.1",
+            "environment_epoch": f"env-demo-{node_id}-{sequence}",
+            "capability_revision": f"cap:{node_id}:{summary['hostname']}:{observed_at_ms}",
+            "registration_mode": "demo-node-initiated",
+            "registration_status": "registered",
+            "registered_at_ms": now_ms,
+            "enrollment_sequence": sequence,
+            "nonce_digest": "sha256:" + hashlib.sha256(nonce.encode()).hexdigest()[:32],
+            "capabilities": {key: capabilities.get(key) for key in ("hostname", "platform", "machine", "python", "cuda_nvcc", "nvidia_smi", "system_memory_total_kib", "system_memory_source", "observed_at_ms")},
+            "summary": summary,
+        }
+        nodes[node_id] = entry
+        registry["schema"] = "tachy-console-demo-node-registry.v0.1"
+        registry["authority"] = "local-demo-only"
+        registry["updated_at_ms"] = now_ms
+        save_node_registry(registry)
+    return {
+        "ok": True,
+        "accepted": True,
+        "registered": True,
+        "mode": "demo-node-registration",
+        "state_written": True,
+        "authority": "local-demo-only",
+        "node_id": node_id,
+        "cluster_id": cluster_id,
+        "environment_epoch": entry["environment_epoch"],
+        "capability_revision": entry["capability_revision"],
+        "capability_summary": summary,
+        "registered_at_ms": now_ms,
+        "issued": False,
+        "certificate": "not-issued",
+        "token_stored": False,
+        "mtls": "not-connected",
+        "next": "demo registry records the capability snapshot only; production still requires one-time token redemption, node-generated key, CSR, mTLS certificate issuance and heartbeat",
+    }
 
 
 def validate_draft(draft: Any) -> dict[str, Any]:
@@ -156,6 +314,36 @@ def overview() -> dict[str, Any]:
         "infer": service_json(7315, "/healthz"),
         "ollama": {"ok": bool(model_digest()), "service": "ollama", "scope": "localhost"},
     }
+    spark_entry = registered_node("spark")
+    if spark_entry:
+        summary = spark_entry.get("summary") or {}
+        facts = node_memory_facts(summary)
+        registered_at = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(spark_entry.get("registered_at_ms", 0)) / 1000))
+        spark_node = {
+            "node_id": "spark",
+            "display_name": "NVIDIA Spark",
+            "state": "registered",
+            "site": "222.29.100.59",
+            "device": f"NVIDIA CUDA / {summary.get('gpu_model', 'unknown')}",
+            "provider": "CUDA / TensorRT（节点自主注册，待心跳）",
+            "memory": f"能力快照已登记 · {facts['combined_text']} · 占用未知",
+            "epoch": spark_entry.get("environment_epoch", "env-demo-spark-1"),
+            "occupancy": "未知占用，禁止激活（待心跳）",
+            "observed_at": f"注册快照 {registered_at}（{summary.get('cuda', 'unknown')} / 驱动 {summary.get('driver', 'unknown')}）",
+        }
+    else:
+        spark_node = {
+            "node_id": "spark",
+            "display_name": "NVIDIA Spark",
+            "state": "external",
+            "site": "222.29.100.59",
+            "device": "NVIDIA CUDA",
+            "provider": "CUDA / TensorRT（待 NodeAgent）",
+            "memory": "能力快照待接入",
+            "epoch": "external-unobserved",
+            "occupancy": "未知占用，禁止激活",
+            "observed_at": "外部节点未接入实时 Agent",
+        }
     nodes = [
         {
             "node_id": "m6-local",
@@ -169,18 +357,7 @@ def overview() -> dict[str, Any]:
             "occupancy": "local Ollama only",
             "observed_at": "本机实时读取",
         },
-        {
-            "node_id": "spark",
-            "display_name": "NVIDIA Spark",
-            "state": "external",
-            "site": "222.29.100.59",
-            "device": "NVIDIA CUDA",
-            "provider": "CUDA / TensorRT（待 NodeAgent）",
-            "memory": "能力快照待接入",
-            "epoch": "external-unobserved",
-            "occupancy": "未知占用，禁止激活",
-            "observed_at": "外部节点未接入实时 Agent",
-        },
+        spark_node,
     ]
     return {
         "ok": True,
@@ -197,7 +374,8 @@ def overview() -> dict[str, Any]:
         "providers": infer.get("providers", []),
         "warp_capabilities": warp,
         "checks": checks,
-        "notice": "这是本机只读管理投影。Spark 未接入 NodeAgent，未知占用按保守策略处理。",
+        "notice": "这是本机只读管理投影。Spark 已通过节点主动注册登记能力快照，但尚未建立心跳，未知占用仍按保守策略处理。" if spark_node["state"] == "registered" else "这是本机只读管理投影。Spark 未接入 NodeAgent，未知占用按保守策略处理。",
+        "node_registry": {"path_scope": "local-demo-only", "authority": "local-demo-only", "registered_nodes": sorted(load_node_registry().get("nodes", {}).keys())},
     }
 
 
@@ -214,7 +392,7 @@ def catalog() -> dict[str, Any]:
         ],
         "profiles": [
             {"id": "profile:small-model:bf16", "revision": "r1", "node": "m6-local", "provider": "local-ollama-reference", "state": "preview-only"},
-            {"id": "profile:spark-tensorrt:bf16", "revision": "r1", "node": "spark", "provider": "tensorrt-llm", "state": "awaiting-nodeagent"},
+            {"id": "profile:spark-tensorrt:bf16", "revision": "r1", "node": "spark", "provider": "tensorrt-llm", "state": "awaiting-heartbeat" if registered_node("spark") else "awaiting-nodeagent"},
         ],
     }
 
@@ -318,6 +496,17 @@ def placement_preview(draft: dict[str, Any]) -> dict[str, Any]:
     target = draft["target_nodes"][0]
     spark = target == "spark" or target.startswith("spark-")
     if spark:
+        entry = registered_node("spark")
+        if entry:
+            return {
+                "ok": True,
+                "mode": "dry-run",
+                "decision": "blocked",
+                "reason": "Spark 已注册并登记能力快照，但尚未建立心跳，占用未知，不能授予资源或激活",
+                "environment_epoch": entry.get("environment_epoch", "env-demo-spark-1"),
+                "resource": {"memory_estimate_mb": 2048, "reservation": False},
+                "evidence": ["node-capability-snapshot:registered", "node-heartbeat:missing", "external-occupancy:unknown"],
+            }
         return {
             "ok": True,
             "mode": "dry-run",
@@ -336,6 +525,22 @@ def placement_preview(draft: dict[str, Any]) -> dict[str, Any]:
         "resource": {"memory_estimate_mb": 1024, "reservation": False, "device": "Metal / unified-memory"},
         "evidence": ["local-ollama-health:ready", "warp-profile:preview-only", "loom-lease:none"],
     }
+
+
+def spark_node_memory_row() -> dict[str, Any]:
+    entry = registered_node("spark")
+    if not entry:
+        return {"node": "NVIDIA Spark", "device": "CUDA VRAM / unknown", "used_percent": None, "used": "unknown", "capacity": "unknown", "health": "unobserved"}
+    summary = entry.get("summary") or {}
+    facts = node_memory_facts(summary)
+    if facts["vram_reported"]:
+        capacity = str(summary.get("memory_total") or "unknown")
+    elif facts["has_system_memory"]:
+        capacity = f"{facts['gib']} GiB（统一内存 · 非独立显存）"
+    else:
+        capacity = "未上报"
+    device = f"CUDA VRAM / {summary.get('gpu_model', 'unknown')}" + ("（统一内存）" if not facts["vram_reported"] and facts["has_system_memory"] else "")
+    return {"node": "NVIDIA Spark", "device": device, "used_percent": None, "used": "unknown", "capacity": capacity, "health": "registered"}
 
 
 def monitor() -> dict[str, Any]:
@@ -359,9 +564,18 @@ def monitor() -> dict[str, Any]:
         ],
         "node_memory": [
             {"node": "M6 Mac Mini", "device": "Unified Memory", "used_percent": 23, "used": "5.8 GB", "capacity": "24 GB", "health": "sampled"},
-            {"node": "NVIDIA Spark", "device": "CUDA VRAM", "used_percent": None, "used": "unknown", "capacity": "unknown", "health": "unobserved"},
+            spark_node_memory_row(),
         ],
     }
+
+
+def spark_device_row() -> dict[str, Any]:
+    entry = registered_node("spark")
+    if not entry:
+        return {"id": "spark:cuda:0", "node": "spark", "vendor": "NVIDIA", "model": "外部登记", "kind": "CUDA", "allocation": "unknown", "status": "unavailable-unknown-occupancy", "memory": "unknown", "utilization": "unknown", "temperature": "unknown", "observed_at": "NodeAgent 未连接"}
+    summary = entry.get("summary") or {}
+    facts = node_memory_facts(summary)
+    return {"id": "spark:cuda:0", "node": "spark", "vendor": "NVIDIA", "model": summary.get("gpu_model", "外部登记"), "kind": "CUDA", "allocation": "unknown", "status": "registered-occupancy-unknown", "memory": f"已登记 · {facts['combined_text']} · 占用未知", "utilization": "unknown", "temperature": "unknown", "observed_at": "注册快照 · 待心跳"}
 
 
 def resources() -> dict[str, Any]:
@@ -370,11 +584,11 @@ def resources() -> dict[str, Any]:
         "scope": "localhost-read-model",
         "devices": [
             {"id": "m6:unified-memory", "node": "m6-local", "vendor": "Apple", "model": "Apple Silicon", "kind": "Metal", "allocation": "local-demo", "status": "available-with-sample", "memory": "5.8 / 24 GB", "utilization": "18%", "temperature": "—", "observed_at": "本机实时读取"},
-            {"id": "spark:cuda:0", "node": "spark", "vendor": "NVIDIA", "model": "外部登记", "kind": "CUDA", "allocation": "unknown", "status": "unavailable-unknown-occupancy", "memory": "unknown", "utilization": "unknown", "temperature": "unknown", "observed_at": "NodeAgent 未连接"},
+            spark_device_row(),
         ],
         "scheduling": [
             {"node": "m6-local", "cards": "Metal / unified", "free_capacity": "可预览", "contention": "低", "leases": 0, "status": "candidate"},
-            {"node": "spark", "cards": "CUDA / unknown", "free_capacity": "未知", "contention": "未知占用", "leases": 0, "status": "blocked"},
+            {"node": "spark", "cards": "CUDA / " + ((registered_node("spark") or {}).get("summary", {}).get("gpu_model", "unknown")), "free_capacity": "未知（未心跳）" if registered_node("spark") else "未知", "contention": "未知占用", "leases": 0, "status": "registered" if registered_node("spark") else "blocked"},
         ],
     }
 
@@ -431,15 +645,18 @@ def data_layer() -> dict[str, Any]:
 
 
 def audit() -> dict[str, Any]:
-    return {
-        "ok": True,
-        "scope": "localhost-redacted-audit",
-        "events": [
-            {"time": "刚刚", "type": "HealthSnapshot", "subject": "loom-service", "result": "accepted", "actor": "service:local", "trace": "trace:health-01"},
+    events = [
+        {"time": "刚刚", "type": "HealthSnapshot", "subject": "loom-service", "result": "accepted", "actor": "service:local", "trace": "trace:health-01"},
             {"time": "刚刚", "type": "PlacementPreview", "subject": "profile:small-model:bf16", "result": "candidate", "actor": "human:operator", "trace": "trace:preview-01"},
             {"time": "刚刚", "type": "ActivationGate", "subject": "profile:spark-tensorrt:bf16", "result": "blocked-unknown-occupancy", "actor": "policy:conservative", "trace": "trace:gate-01"},
             {"time": "1 分钟前", "type": "ModelCompletion", "subject": "run:local-demo-001", "result": "verified", "actor": "model:qwen2.5:0.5b", "trace": "trace:model-01"},
-        ],
+        ]
+    if registered_node("spark"):
+        events.insert(0, {"time": "刚刚", "type": "NodeEnrollment", "subject": "spark", "result": "registered-demo", "actor": "node:spark", "trace": "trace:enroll:spark"})
+    return {
+        "ok": True,
+        "scope": "localhost-redacted-audit",
+        "events": events,
         "policies": [
             {"name": "核心原则注入", "state": "enforced", "revision": "policy-17"},
             {"name": "未知占用禁止激活", "state": "enforced", "revision": "policy-17"},
@@ -527,6 +744,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if self.path == "/api/node/enrollment/preview":
                 json_response(self, 200, enrollment_preview(payload))
+                return
+            if self.path == "/api/node/enrollment/register":
+                json_response(self, 200, register_node(payload))
                 return
             json_response(self, 404, {"error": "not found"})
         except (ValueError, json.JSONDecodeError) as exc:

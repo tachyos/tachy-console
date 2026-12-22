@@ -8,6 +8,38 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod tenancy;
+
+/// A control API object must have named fields. Serde's derived struct decoder
+/// also accepts positional arrays. Decode maps directly to retain duplicate
+/// field errors rather than collecting a JSON value that merges them.
+fn named_fields<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Fields<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Fields<T> {
+        type Value = T;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a JSON object with named fields")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, fields: A) -> Result<T, A::Error> {
+            T::deserialize(serde::de::value::MapAccessDeserializer::new(fields))
+        }
+    }
+    deserializer.deserialize_map(Fields(std::marker::PhantomData))
+}
+
+pub fn json_object<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, serde_json::Error> {
+    let mut decoder = serde_json::Deserializer::from_slice(bytes);
+    let result = named_fields(&mut decoder)?;
+    decoder.end()?;
+    Ok(result)
+}
+
 pub const CORE_PRINCIPLE: &str =
     "数据安全和性能两手都要抓，两手都要硬。数据安全和性能在我们的生态系统中永远都是第一位重要的。";
 
@@ -520,7 +552,8 @@ mod tests {
             "request_version":"tachy-node-enrollment.v0.1",
             "observed_at_ms":1000,
             "shell_command":"forbidden"
-        ]"#;
-        assert!(serde_json::from_str::<NodeRegistrationRequest>(raw).is_err());
+        }"#;
+        assert!(serde_json::from_str::<serde_json::Value>(raw).is_ok());
+        assert!(json_object::<NodeRegistrationRequest>(raw.as_bytes()).is_err());
     }
 }

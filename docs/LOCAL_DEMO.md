@@ -139,7 +139,7 @@ PY
 复制 PlanDraft JSON，增加一个未知字段：
 
 ```json
-"shell_command": "rm -rf ..."
+"shell_command": "echo 'hello world' > /tmp/example.txt"
 ```
 
 再点击“验证计划”或调用 `/api/plan/validate`。请求应被拒绝。演示服务不接受 Shell、Docker CLI、Podman CLI、任意下载 URL、私钥或未列入契约的字段。

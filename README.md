@@ -54,12 +54,16 @@ Loom Orchestrator → Warp Runtime → Provider / GPU / Sandbox
 
 模型仓库页面可以为 Hugging Face、ModelScope 和用户自定义受控仓库生成 `stage-preview`。预览执行来源和标识校验，但不会下载、执行 Shell 或激活节点。Data Layer 页面展示 `DataDemand → LogicalPlan → PlanBundle → TransferRequest → Completion`，并登记 TachyKV、TachyFS 以及第三方存储适配器。
 
-GPU 节点可以使用 CLI 生成能力快照或调用本地注册预览。
+GPU 节点可以使用 CLI 生成能力快照或调用本地注册预览。`--probe` 输出包含 `nvidia_smi` 原始结果，并单独采集操作系统可见内存总量（`system_memory_total_kib`、`system_memory_source`）；在统一内存节点上两者会分开标注，不把系统内存当作独立显存。
 
 ```sh
 ./tools/tachy-node-register.py --probe
 ./tools/tachy-node-register.py --cluster-id local-dev --node-id spark \
   --bootstrap-token tachy-bootstrap-REDACTED --preview http://127.0.0.1:7316
+
+# 演示网关本地注册登记（只写本地 demo 注册表，不保存 token、不签发证书）
+./tools/tachy-node-register.py --cluster-id local-dev --node-id spark \
+  --bootstrap-token - --register http://127.0.0.1:7316 <<< "$BOOTSTRAP_TOKEN"
 ```
 
 Rust Console 参考服务还提供 `node register-preview` 和 `node heartbeat-preview`。它们只校验租户、节点身份、版本、环境纪元、能力修订、幂等键和时间窗，永远返回 `state_written=false`。这两个 preview 接口没有接入 mTLS，不代表节点已注册，也不会签发证书或改变集群状态。详见 [`docs/NODE_REGISTRATION_PREVIEW.md`](docs/NODE_REGISTRATION_PREVIEW.md)。

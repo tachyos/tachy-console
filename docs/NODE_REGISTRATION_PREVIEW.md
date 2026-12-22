@@ -113,6 +113,23 @@ cargo test --workspace
 
 `tachyctl` 对所有 JSON 响应做客户端二次脱敏。即使服务错误地返回 `token_proof`、`bootstrap_token`、`private_key`、`secret`、`credential`、`authorization` 或 `csr` 字段，CLI 也只显示 `[REDACTED]`。这道防线不能替代服务端最小响应和 mTLS，它用于降低错误响应、调试日志和人工复制过程中的泄漏风险。
 
+## 演示网关的本地注册登记（仅 demo）
+
+本机 Console Web 演示网关（`tools/demo_server.py`，默认 `127.0.0.1:7316`）额外提供 `/api/node/enrollment/register`，用于手动演示“节点主动向 Console 注册”的完整请求方向。它只把节点上报的能力快照写入本地 demo 注册表（环境变量 `TACHY_NODE_REGISTRY` 指定，默认 `tachy-console/run/enrolled-nodes.json`），响应 `mode="demo-node-registration"`、`state_written=true`、`authority="local-demo-only"`、`issued=false`、`token_stored=false`、`mtls="not-connected"`。它不保存 bootstrap token，不签发证书，不写生产节点账本。
+
+节点侧使用同一脚本的 `--register` 参数，`--bootstrap-token -` 可从标准输入读取一次性 token，避免出现在命令行参数里：
+
+```sh
+printf '%s\n' "$BOOTSTRAP_TOKEN" | python3 tools/tachy-node-register.py \
+  --cluster-id local-dev --node-id spark --bootstrap-token - \
+  --register http://127.0.0.1:7316
+```
+
+注册成功后，本机 Console Web 读模型把该节点显示为 `registered`，展示注册时采集的能力快照（主机名、架构、CUDA、GPU、驱动）、演示环境纪元与“已注册 · 待心跳”。由于尚未建立心跳，占用仍为未知，指向该节点的 Placement Preview 继续返回 `blocked`，设备状态为 `registered-occupancy-unknown`。这只证明节点主动注册链路和读模型投影可用，不构成生产注册、mTLS 身份或资源授权。
+
+能力快照同时采集节点操作系统可见内存总量：Linux 读取 `/proc/meminfo` 的 `MemTotal`，macOS 回退 `sysctl -n hw.memsize`，字段为 `system_memory_total_kib` 与 `system_memory_source`，汇总为 `system_memory_total_gib`。在 GB10 这类统一内存节点上，`nvidia-smi` 的 `memory.total` 返回 `[N/A]`，汇总保留原始值 `memory_total="[N/A]"`，并用 `memory_total_reported=null` 标明驱动未上报独立显存；读模型据此显示“显存总量未上报（驱动返回 [N/A]）”，再把操作系统内存单独标成“系统统一内存 N GiB（非独立显存）”，不把它当成独立显存容量。占用仍为未知，Placement 继续 `blocked`。设备表“分配”列显示 `allocation`（`unknown`），“健康”列显示状态 token `registered-occupancy-unknown`。
+
+
 ## 生产接入前的剩余工作
 
 1. 绑定真实身份提供方和 mTLS 中间件。
