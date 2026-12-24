@@ -1,0 +1,23 @@
+{
+  "schema": "tachy.token.cell.cases.v1",
+  "case_input": {"token_cell": "ready"},
+  "scope": ["C1", "G1", 1, "alpha", "alpha-one", "T001", 1, 2, "host-window-sum-2-v1", "u8-v1"],
+  "nodes": [1, 2, 3, 4],
+  "visible_ms": [30, 40, 60, 100],
+  "slot_ms": 80,
+  "columns": ["first_active", "active", "visible", "starts", "start_ms", "extra_ms", "copied_bytes", "unread_bytes", "readers", "logical_input", "exact_reuse", "prefill", "output", "beta_held", "pending_devices", "first_difference"],
+  "expect": {
+    "ready":       [4,4,4,1,100,20,49152,    0,12,45,   0,  45,3,true, 0,null],
+    "prefix":      [4,4,4,1,100,20,49152,    0,12,45,  32,  13,3,true, 0,"cache32"],
+    "full":        [4,4,4,1,100,20,49152,    0,12,45,  45,   0,3,true, 0,"cache45"],
+    "duplicate":   [3,3,0,0,null,null,0,     0, 0, 0,   0,   0,0,false,0,"activation_mismatch"],
+    "stale":       [4,4,3,0,null,null,49152,49152,0,0,   0,   0,0,true, 0,"stale_registration"],
+    "cancelled":   [4,4,3,0,null,null,36864,36864,0,0,   0,   0,0,true, 0,"cancel_90"],
+    "unused":      [4,4,4,0,null,null,49152,49152,0,0,   0,   0,0,true, 0,"no_consumer"],
+    "late_reader": [4,4,4,1,100,20,49152,    0,12,45,   0,  45,3,true, 0,"reader_held"],
+    "recovered":   [3,4,4,1,100,20,49152,    0,12,45,   0,  45,3,true, 0,"activation_replay"],
+    "lost_member": [3,3,0,0,null,null,0,     0, 0, 0,   0,   0,0,false,8,"missing_exit"],
+    "unmetered":   [4,4,4,1,100,20,49152,    0,12,45,null,null,3,true, 0,"usage_gap"]
+  },
+  "mutations": ["rank_recount", "old_registration_accepted", "cancel_refund", "missing_exit_refund", "held_reader_refund", "null_to_zero", "mixed_scope", "fake_source"]
+}

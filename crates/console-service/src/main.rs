@@ -263,16 +263,24 @@ fn probe_json(port: u16, path: &str) -> serde_json::Value {
     serde_json::json!({"status": if code.starts_with('2') {"ok"} else {"error"}, "http_status":code, "port":port, "path":path, "payload":payload})
 }
 
-fn preflight() -> serde_json::Value {
+fn preflight(demo: bool) -> serde_json::Value {
+    let probe = |port, path| {
+        if demo {
+            serde_json::json!({"status":"not_probed","port":port})
+        } else {
+            probe_json(port, path)
+        }
+    };
     serde_json::json!({
         "ok": true,
         "gate": "joint-control-plane-preflight",
+        "mode": if demo { "demo" } else { "management" },
         "core_principle": tachy_console_contracts::CORE_PRINCIPLE,
         "services": {
-            "loom": probe_json(7312, "/v1/capabilities"),
-            "warp": probe_json(7313, "/v1/capabilities"),
-            "infer": probe_json(7315, "/v1/capabilities"),
-            "tachy_control": probe_json(8521, "/healthz")
+            "loom": probe(7312, "/v1/capabilities"),
+            "warp": probe(7313, "/v1/capabilities"),
+            "infer": probe(7315, "/v1/capabilities"),
+            "tachy_control": probe(8521, "/healthz")
         },
         "production_gates": {
             "data_safety": "blocked",
@@ -294,11 +302,28 @@ fn preflight() -> serde_json::Value {
     })
 }
 
-fn handle(method: &str, path: &str, body: &[u8]) -> (String, serde_json::Value) {
+fn handle(method: &str, path: &str, body: &[u8], demo: bool) -> (String, serde_json::Value) {
     if method == "GET" && path == "/healthz" {
         return (
             "200 OK".into(),
             serde_json::json!({"ok":true,"service":"tachy-console","control_only":true,"port":7311}),
+        );
+    }
+    if !demo
+        && method == "GET"
+        && matches!(
+            path,
+            "/v1/cluster"
+                | "/v1/nodes"
+                | "/v1/providers"
+                | "/v1/routing/decisions"
+                | "/v1/completions"
+                | "/v1/audit-events"
+        )
+    {
+        return (
+            "503 Service Unavailable".into(),
+            serde_json::json!({"ok":false,"mode":"management","error":"read_model_unavailable"}),
         );
     }
     if method == "GET"
@@ -329,7 +354,7 @@ fn handle(method: &str, path: &str, body: &[u8]) -> (String, serde_json::Value) 
         return ("200 OK".into(), value);
     }
     if method == "GET" && path == "/v1/preflight" {
-        return ("200 OK".into(), preflight());
+        return ("200 OK".into(), preflight(demo));
     }
     if method == "GET" && path == "/v1/nodes/preview-policy" {
         return ("200 OK".into(), node_preview_policy());
@@ -394,6 +419,7 @@ fn serve(
     req: &HttpRequest,
     preview: Option<&mut scoped::LocalPreview>,
     actual_port: u16,
+    demo: bool,
 ) -> Vec<u8> {
     if req.path.starts_with("/v1/scoped/") {
         let (status, value) = match preview {
@@ -427,8 +453,28 @@ fn serve(
             return wire("200 OK", kind, body);
         }
     }
-    let (status, mut value) = handle(&req.method, &req.path, &req.body);
+    let (status, mut value) = handle(&req.method, &req.path, &req.body, demo);
+    if demo
+        && req.method == "GET"
+        && matches!(
+            req.path.as_str(),
+            "/v1/cluster"
+                | "/v1/nodes"
+                | "/v1/providers"
+                | "/v1/routing/decisions"
+                | "/v1/completions"
+                | "/v1/audit-events"
+        )
+    {
+        // Keep the established operation-specific audit mode on the wire.
+        if value.get("mode").is_some() {
+            value["console_mode"] = serde_json::json!("demo");
+        } else {
+            value["mode"] = serde_json::json!("demo");
+        }
+    }
     if req.path == "/healthz" && req.method == "GET" {
+        value["mode"] = serde_json::json!(if demo { "demo" } else { "management" });
         value["port"] = serde_json::json!(actual_port);
         value["tenant_preview"] = serde_json::json!(preview.is_some());
     }
@@ -447,13 +493,52 @@ fn console_port(value: Result<String, std::env::VarError>) -> io::Result<u16> {
     .map_err(|_| io::Error::other("invalid console port"))
 }
 
+// The Web creates or migrates the database. The API may only open an existing
+// typed store. Embed the same read-only verifier so no checkout is needed at run time.
+fn demo_enabled(bind: &str) -> io::Result<bool> {
+    use std::process::{Command, Stdio};
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.is_empty() {
+        return Ok(false);
+    }
+    let invalid =
+        || io::Error::other("expected --demo-db PATH and an initialized local demo database");
+    let [flag, path] = args.as_slice() else {
+        return Err(invalid());
+    };
+    if flag != "--demo-db" || path.is_empty() || bind != "127.0.0.1" {
+        return Err(invalid());
+    }
+    let checked = Command::new("python3")
+        .args([
+            "-IB",
+            "-c",
+            concat!(
+                include_str!("../../../tools/demo_format.py"),
+                "\nvalidate_existing(sys.argv[1])\n"
+            ),
+        ])
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|_| invalid())?;
+    if !checked.success() {
+        return Err(invalid());
+    }
+    Ok(true)
+}
+
 fn main() -> io::Result<()> {
     let port = console_port(std::env::var("TACHY_CONSOLE_PORT"))?;
     let bind = std::env::var("TACHY_CONSOLE_BIND").unwrap_or_else(|_| "127.0.0.1".into());
-    let session_file = std::env::var_os("TACHY_CONSOLE_SYNTHETIC_SESSION_FILE");
-    if session_file.is_some() && bind != "127.0.0.1" {
-        return Err(scoped::disabled_on_invalid_configuration());
-    }
+    let demo = demo_enabled(&bind)?;
+    let session_file = if demo {
+        std::env::var_os("TACHY_CONSOLE_SYNTHETIC_SESSION_FILE")
+    } else {
+        None
+    };
     let listener = TcpListener::bind((bind.as_str(), port))?;
     let mut preview = session_file
         .map(|f| {
@@ -465,7 +550,8 @@ fn main() -> io::Result<()> {
         })
         .transpose()?;
     eprintln!(
-        "tachy-console-service listen={bind}:{port} synthetic_preview={}",
+        "tachy-console-service listen={bind}:{port} mode={} synthetic_preview={}",
+        if demo { "demo" } else { "management" },
         preview.is_some()
     );
     for mut stream in listener.incoming().flatten() {
@@ -474,7 +560,7 @@ fn main() -> io::Result<()> {
             continue;
         }
         let result = match request(&mut stream) {
-            Some(req) => serve(&req, preview.as_mut(), port),
+            Some(req) => serve(&req, preview.as_mut(), port, demo),
             None => response(
                 "400 Bad Request",
                 serde_json::json!({"ok":false,"error":"invalid request"}),
@@ -596,8 +682,21 @@ mod tests {
     }
 
     #[test]
+    fn demo_preflight_does_not_query_management_services() {
+        let (_, value) = handle("GET", "/v1/preflight", &[], true);
+        assert!(
+            value["services"]
+                .as_object()
+                .unwrap()
+                .values()
+                .all(|probe| probe["status"] == "not_probed" && probe.get("payload").is_none())
+        );
+        assert_eq!(value["result"], "blocked");
+    }
+
+    #[test]
     fn audit_events_are_reference_only_and_do_not_claim_state_writes() {
-        let (status, value) = handle("GET", "/v1/audit-events", &[]);
+        let (status, value) = handle("GET", "/v1/audit-events", &[], true);
         assert_eq!(status, "200 OK");
         assert_eq!(value["mode"], "reference-audit-projection");
         assert_eq!(value["meta"]["authority"], "reference-only");

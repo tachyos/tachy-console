@@ -1,0 +1,24 @@
+{
+  "default":{"case":"normal","gap_ms":32,"lead_ms":80,"wire_kib_ms":1,"held_kib":0,"root_kib":384,"target_ms":180},
+  "cases":["normal","late","cancel","corrupt","rebound"],
+  "order":["demand","once","queued"],
+  "normal":{
+    "admit":[[80,128,176,224,272,320,368,416],[0,112,64,208,256,160,304,352],[0,48,96,144,192,240,288,336]],
+    "start":[[138,186,234,282,330,378,426,474],[80,170,144,266,314,240,362,410],[80,112,154,202,250,298,346,394]],
+    "prefetch":[0,3,5],"met":[3,6,8],"worst_start_ms":[250,186,170],"end_ms":[482,418,402]
+  },
+  "probes":{
+    "slow":{"change":{"case":"late"},"met":[2,6,7],"end_ms":[482,418,426],"prefetch":[0,3,4]},
+    "edge":{"change":{"held_kib":64},"prefetch":[0,2,2],"peak_held_kib":[160,160,160],"end_ms":[482,450,450]},
+    "blocked":{"change":{"held_kib":65},"prefetch":[0,0,0],"end_ms":[608,608,608]},
+    "reserve":{"change":{"held_kib":112},"prefetch":[0,0,0],"peak_held_kib":[160,160,160]},
+    "budget":{"change":{"root_kib":47},"prefetch":[0,0,0],"end_ms":[482,482,482]},
+    "one":{"change":{"root_kib":48},"prefetch":[0,1,1],"end_ms":[482,466,466]},
+    "fast":{"change":{"wire_kib_ms":2},"prefetch":[0,5,8],"worst_start_ms":[114,122,80],"end_ms":[346,314,312]},
+    "paced":{"change":{"gap_ms":48},"prefetch":[0,8,8],"end_ms":[482,424,424]},
+    "burst":{"change":{"gap_ms":12,"lead_ms":160},"prefetch":[0,2,3],"end_ms":[562,478,474]},
+    "strict":{"change":{"target_ms":169},"met":[2,4,7]},
+    "inclusive":{"change":{"target_ms":170},"met":[3,6,8]},
+    "hold":{"change":{"case":"rebound"},"starts":[7,7,7],"unread_kib":[48,48,48],"worst_start_ms":[null,null,null]}
+  }
+}

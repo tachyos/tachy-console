@@ -1,0 +1,157 @@
+Token 工厂 · 供数与调度复跑　2026-12-23
+
+在可信的 tachy-console 检出目录执行，旁边放置 inputs.json 中列出的六个仓。
+准备 Python 3.11+、Rust 1.99.1 和 Cargo.lock 对应的本机依赖缓存。只读本机
+Git 对象，不切换分支，不刷新远端。运行前确认本地已经有对应提交。
+
+  run="$(mktemp -d)"
+  python3 -IB tools/cell-lab/replay.py --out "$run/replay"
+
+程序从 Console 当前提交取出 tools/cell-lab，按其中的 inputs.json 导出同级仓。
+也可以传 --console 加受信任的完整 40 位提交号。保留输出目录供本机核对，
+不给原仓写 target。运行离线 release 测试，再以构建出的程序生成一份预测、一份
+连续准入回放、十三份进程报告、十三份就绪选组对照、二十四份连续调度和十七份同量对照。
+heads.json 给出七个实际版本。
+无需启动 Web 或模型服务。二进制不接受路径、地址和操作命令，手动输入时一次传一个完整的命名对象。
+
+  cd "$run/replay"
+  printf '%s\n' '{"token_ready":{"case":"ready","groups":8,"backup_ms":120,"headroom_kib":48}}' | target/release/tachy-cell-lab
+  printf '%s\n' '{"token_cell":"ready"}' | target/release/tachy-cell-lab
+  printf '%s\n' '{"token_cell":"cancelled"}' | target/release/tachy-cell-lab
+  printf '%s\n' '{"token_cell":"corrupt"}' | target/release/tachy-cell-lab
+  printf '%s\n' '{"token_cell":"rebound"}' | target/release/tachy-cell-lab
+  python3 -Ic 'import json; print(json.dumps(json.load(open("family/tachy-console/tools/cell-lab/gravity-cases.json"))["input"]))' | target/release/tachy-cell-lab
+  python3 -Ic 'import json; print(json.dumps(json.load(open("family/tachy-console/tools/cell-lab/window-cases.json"))["input"]))' | target/release/tachy-cell-lab
+
+核对顺序
+
+1. 先用 gravity-cases.json 手算，再看 gravity.json 的 rows。A/C 只改变搬运
+   开始时刻。D 引入事先驻留。E/F 一样早开工时再看 evaluated 是否省掉一次估算。
+   四个传输共享一个出口，计算累计字节后才取整。最后一片可见和计算槽两者取晚。
+   预计时间只供排序。失去有效的可选提示时，保留排队顺序并把未知值留空。
+2. 在 window.json 中按 window-cases.json 核对八次预取许可。先看速率能否跟上
+   持续到达，再查每笔处理前的作业额度、在途余量与速率额度。默认批准 4 笔，
+   最高占用 96 KiB，292 ms 后在途归零。将 gap_ms 从 32 改为 48 时应批准
+   8 笔。再改为 24 并将 link_kib_ms 改为 3，速率仍足够，第 4、8 笔却因
+   在途空间不足推迟。这里没有搬运、计算、客户请求结果或真实时间测量。
+3. 对照 cell-cases.json 的 columns 及它和 read-cases.json 的 expect，逐项查各报告的 totals、
+   members、checks、processes 与 reference_output。故障恢复后重跑正常样例。
+   进程数、Host 页复制和读者确实发生，时刻和设备位为逻辑值。父进程按成员
+   实际页读数和参考推理结果组装分片末条。先用 corrupt 与 stale 对照，再用
+   rebound 与 unused 对照。每组总量相同，第一处差异不同。内容有误拒绝可见，
+   最后一片可见后换代则拒绝读取。没有四次模型执行或对外发布。
+4. 用 ready-protocol.txt、barrier-protocol.txt 和 ready-cases.json 核对 ready-*.json。
+   stale、corrupt、rebound 与原同名故障对照，revoked 核对实际提高撤权代次。
+   另按 limit-protocol.txt 和 limit-case.json 检查 ready-budget.json。在 4 片到齐
+   后把上限减少 1 B，临读检查为 0，原预扣不退回。其他场景的 actual 均应与
+   ready.json 一致。数据源错配不撤销独立授权的原工作。
+   在 ready-ready.json 内逐行核对最初预计、Host 校验、被接受的成员及还差几片。
+   看 60 和 100 ms 两行，比较四路推荐和实际启动，调小预取空间至 35 KiB 再跑。
+   ready-gap 与 ready-relist 先看序号 5，再看后者的全量 6。用 ready-expired 对照
+   提示时限右端。对照 ready-stale、ready-corrupt、ready-rebound 与 ready-revoked。
+   显示的预处理与在线片数只计算估时输入，预处理包含所有候选。投影不交付执行计划。
+   派发到齐判断直接读取截至当前的剩余成员位图与最后有效时刻，验权、临读和核销保留。
+5. 需要图形界面时回到 Console 仓，按 ../FACTORY_LAB.txt 的第 7 至 10 步操作。
+   使用该目录产物时设置 TACHY_CELL_BIN="$run/replay/target/release/tachy-cell-lab"。
+   完整网页另需原有的演练程序和成本、核账程序。网页和 CLI 外层多一层
+   scope、input 和 result，以上 JSON 应与相同输入下的 result 完全相同。
+
+计算侧的接口约定
+
+Loom 只在阶段边界读取已授权的完整副本组及其短期提示。每次最多八个组，
+每组最多 64 个必需分片。Loom 不读取目录、选择数据源或执行远程复制。
+Scheduler::plan_data 对每个有效候选复用现有推理准入检查。按需比较模式优先看
+队列最短的一组，仍有额外等待才扩大比较。没有模型调用、价格查询或逐 Token 全局决策。
+缺失必需授权、预留失效和组不完整都排除该候选。原 choose_inference 路径继续保留。
+
+CellGroups::begin_preparation 以阶段和原始租约去重。只有首次成功才能提交准备。
+preparation_intent 在有效期和当前排队时刻上再核对一遍，向本地适配器借出需求引用、
+范围、目标、修订、登记代次、时间窗及逐片字节。适配器必须独立核准范围、数据源、
+权限和所需资源。这里由本机固定的合成页生产者承担该角色，未接数据层后端。
+根请求的预取上限按已批准的总量累计。取消不退这笔预算。共享链路按仍在途的
+占用单独核算。Exec 提交前会复核前台余量，Connector 对原缓冲查实际字节、校验、
+首次消费与最后退出。未使用的数据也要记录。预取为零时仍须检查本地内容和权限。
+
+连续供数时，一个物理出口复用同一个 Exec Egress。速率额度随时间恢复，在途空间
+随核销恢复。两者在扣除各自的前台保留量后才可用于预取。Loom 的 SupplyWindow
+只收窄现有提示，不授予搬运权限。Exec 独立复核所有路径，整批批准才扣除出口额度。
+如果预测后前台抢先占用，Exec 明确拒绝且整批未提交，适配器可据此取消并核销准备。
+根累计仍保留这次已发出的意图。超时或失联不能证明没有搬运。一个阶段和副本组用
+同一批次标识，防止把同一作业的不同阶段或不同组拼成一批。测试分别验证这两个边界。
+全部速率均用于控制预取准入，不能代替底层传输整形或多个协调者间的共享仲裁。
+
+Warp 成员先保留本地准备位置。原凭据和注册代次匹配才能交接。Loom 收齐各片
+有效可见回执，重验授权、成员、槽和原缓冲后才给一次 Start。dispatch_with_data
+在开工前调用 Connector 的 pin_read，按分片与块号升序独占本批槽。借用本身不计
+消费。只有第一次获准开工，在同一时刻签出全部读者，才能按 read-protocol.txt
+从 12 页提取 45 个输入 Token。缓存前缀独立核验。归还须核对传输终止、
+停止工作和最后读者退出。退出、超时和未收到答复都不能代替清理证明。Infer 在
+同一模型、实例、请求、尝试和阶段内按 rank 核对，逻辑用量计一次，物理字节相加。
+未测的精确复用和新增 Prefill 留空。四进程为同机管道，控制权与回执有效期只在
+本次演练内成立。重启恢复、跨主机一致性、GPU、业务吞吐和实际单位成本仍需另验。
+
+连续调度补充
+
+  在同一个输出目录下可看 stream-normal.json。七种情形、十一项初始边界和六项工作量对照，
+  每份分别运行 once 和 queued。先核对第二笔和第六笔的 checks，再看实际 handoff。
+  其中 admit_ms 是首次预扣及整批进入出口的逻辑时刻，visible_ms 分别来自四个成员，
+  start_ms 只有首次实际启动才有值。释放按真实核销事件推进。先验与适用范围见
+  stream-protocol.txt。价格只对已经复制和其中未读的部分试算，未接入客户交付。
+  对照 stream-cut.json 的降额。两路都预扣两笔、启动零笔，检查两路获批的编号。
+  核对 work-protocol.txt 与 work-cases.json。查 stream-work-fast.json 第 6 笔
+  如何在 164 ms 获得空间。查 stream-work-drain.json 和 stream-work-equal.json
+  第 2 笔，降额在 92 ms 打断等待读者，与关窗同刻先判关窗。再看 stream-work-later.json
+  第 2 笔没有在抵达前被唤醒。默认降额时第 3 笔在 92 ms 获知额度已归零。
+  默认正常情形的 queued.work 中，逐毫秒出口检查参照为 248 次，实际检查 16 次。
+  两组缺量相同且走同一出口，整批容不下时不用排名。这条简化不能推广到缺量不同的组。
+  每份都用进程内八个 Warp 成员、Exec 出口和 Host 缓冲，不另开八个设备或容器。
+
+  python3 -Ic 'import json; print(json.dumps({"token_stream":json.load(open("family/tachy-console/tools/cell-lab/stream-cases.json"))["default"]}))' | target/release/tachy-cell-lab
+
+同量对照补充
+
+  用 batch-normal.json 核对全部八笔按需、到达时尝试一次和事件重试三条路径。各自从
+  相同输入独立开始。开槽优先，已发批次完整发送，三条路径各自仅有一个串行出口。
+  预取和按需都要经过授权、四片可见、借原页和最后归还。按需使用前台保留空间，
+  不扣预取预算。总复制量包含两者，不能再加 charged_kib。两组同时开槽，传输速率
+  包含按需。与连续调度页条件不同。只在本页内对照，不能把两个实验连成一条时间线。
+
+  先读 batch-protocol.txt，再对照 batch-cases.json。看第六笔 240 ms 正好开槽后转按需。
+  用 batch-late.json 查重试多一笔达标但晚 8 ms 收尾。用 batch-probe-edge.json 和
+  batch-probe-blocked.json 核对原占用只差 1 KiB 的分界。尝试 batch-corrupt.json，
+  首笔四片缺一，三路都只启动七笔，保留未读字节和实际归还时刻，禁止推断同量收益。
+  这是一条本机事件时间线，不能用来估算实机吞吐。CLI 在 Console 目录可用
+  tachyctl --json lab batch demo。也可从本复跑输出目录直接调用演练程序。
+
+  python3 -Ic 'import json; print(json.dumps({"token_batch":json.load(open("family/tachy-console/tools/cell-lab/batch-cases.json"))["default"]}))' | target/release/tachy-cell-lab
+
+只展开中选组
+  在同量对照中启用“只展开中选组”，或运行 tachyctl --json lab batch expand。
+  同一路径按相同输入跑原 F 和按组汇总后的新 F，核对完整计划后只准入新 F。导出的
+  schema 为 tachy.token.expand.v1。旧请求、旧报告保持原样。用 expand-normal.json 核对
+  每路发布 64 片、评估 16 组次、在线生成 64 → 32 条明细、8 笔一致。发布、实时组检查、
+  贴近读者的复核和并行对照本身均有成本。明细数不可换算为 CPU、实际吞吐或节约金额。
+
+  对照 expand-single.json 时把间隔调为 120 ms、提前量 160 ms、速率 4 KiB/ms。后两路
+  原 F 已经能在第一组停下，两条算法都生成 32 条明细。expand-late.json 保留首笔晚退。
+  初稿漏掉 G2 两次占满的情形，详见 expand-review.json 的旧版证据与修正。按需、
+  尝试一次、事件重试依次应为 15、15、16 组次。独立还原核对见 tests/observations/expand.rs。
+  即便三路都少一笔启动，仍要各核对 8 笔规划。不得以规划一致推断成功交付。
+
+调度推演
+  默认复跑另写 prepare/ 下的 20 份报告。沿用所有旧文件名、输入和历史版本复跑。
+  先读 prepare-protocol.txt，再按 prepare-cases.json 逐条查 attempt.difference。
+  正常运行的四个成员合计收到 480 字节，复用同一前缀 30 项只能记一次。
+  100 项中 20 项无需生成，实际计算 50 项。参考结果与本次结果均为 3600。
+  除输出还须逐项核对 next、audit、effect、recovery。缺证时 verified 为 null。
+  gap 和 private 均退到首块 10 项。corrupt 不得执行。reader 的最后归还晚 30 ms。
+
+  tachyctl --json lab prepare demo
+  tachyctl --json lab prepare revoked
+  echo '{"token_prepare":{"case":"normal","storage":"staging","proof":"fixed","decode_ms":80,"hourly_yuan":0}}' | tachyctl --json lab prepare -
+
+  用上条输入直接送 target/release/tachy-cell-lab 也能重算，输出对应 HTTP 的 result。
+  修改解码时刻为 80 ms 时首词元同为 90 ms，平局要展开两项。基础成本 0 表示未填，
+  仍显示合格交付，不能计算单价或推荐。五档估算没有测量真实硬件。
+  生态仓 tests/integration/factory-console/compute-preparation/verify.py 可对复跑产物
+  独立执行全矩阵核对。资金、延迟和供给均属于本地演练，未写入账簿。

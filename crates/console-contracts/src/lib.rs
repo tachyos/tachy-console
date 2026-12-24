@@ -8,6 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod billing;
+pub mod cost;
 pub mod tenancy;
 
 /// A control API object must have named fields. Serde's derived struct decoder

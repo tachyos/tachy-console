@@ -1,0 +1,81 @@
+/* Management observations. All variable widths use native meters or SVG geometry. */
+.ix-tabs {
+  display:flex; align-items:center; gap:4px; flex-wrap:wrap; padding:4px; border-radius:10px;
+  border:1px solid var(--line); background:var(--paper); min-width:0; width:fit-content; max-width:100%
+}
+.ix-tabs a {font-size:13px; line-height:1.45; padding:6px 12px; border-radius:6px; color:var(--copy)}
+.ix-tabs a:hover {background:var(--fog)}
+.ix-tabs a[aria-current] {background:var(--rose); color:var(--wine); font-weight:600}
+.head .ix-tabs {padding:2px; border:0; background:var(--fog); gap:2px}
+.head .ix-tabs a {padding:5px 10px; font-size:12px}
+.head .ix-tabs a[aria-current] {background:white; box-shadow:0 1px 3px #1a293e22}
+.ix-note {background:white; padding:13px var(--pad); font-size:13px; color:var(--copy); overflow-wrap:anywhere;
+  border-radius:var(--radius); border:1px solid var(--line)}
+.panel .ix-note {border:0}
+.ix-note .badge {margin-inline-end:7px}
+.ix-total {font-size:.72em; color:var(--muted); font-weight:500}
+.ix-probes,.ix-facts {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); padding:var(--pad); gap:var(--pad)}
+.ix-probes>div,.ix-facts>div {min-width:0; overflow-wrap:anywhere}
+.ix-probes>div>div {display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-bottom:5px}
+.ix-probes b {margin-right:auto}
+.ix-probes .muted,.ix-facts small {color:var(--muted); font-size:12px}
+.ix-facts b {display:block; font-size:14px; font-weight:550; margin-top:5px}
+.ix-pulse {display:block; width:100%; min-width:125px; max-width:265px; height:42px; fill:var(--teal)}
+.ix-pulse path {stroke:var(--line); fill:none}
+.ix-racks,.ix-charts {
+  display:grid; gap:1px; background:var(--paper); grid-template-columns:repeat(2,minmax(0,1fr));
+  border-radius:0 0 var(--radius) var(--radius); overflow:hidden
+}
+.ix-racks>article,.ix-charts>article {min-width:0; padding:var(--pad); background:white; overflow-wrap:anywhere}
+.ix-racks h3,.ix-charts h3 {display:flex; flex-wrap:wrap; gap:7px; align-items:center; margin-bottom:14px}
+.ix-racks h3 .link,.ix-charts h3 .link {font-size:14px; max-width:100%; text-align:left; display:inline}
+.ix-racks h3 small,.ix-charts h3 small,.ix-charts h3 .muted {font-size:12px; color:var(--muted); font-weight:400; margin-left:auto}
+.ix-meta {font-size:12px; color:var(--muted); margin-top:13px; overflow-wrap:anywhere}
+.ix-meta .link {font-size:12px}
+.ix-bands {padding:var(--pad)}
+.ix-scale {display:grid; grid-template-columns:85px minmax(30px,1fr) minmax(90px,auto);
+  align-items:center; min-width:0; gap:10px; font-size:13px; color:var(--copy)}
+.ix-scale+.ix-scale {margin-top:10px}
+.ix-scale b {font-weight:550; text-align:right; color:var(--text)}
+.ix-scale meter,.ix-scale .track {height:8px}
+.ix-blue meter::-webkit-meter-optimum-value {background:#527bb9}
+.ix-blue meter::-moz-meter-bar {background:#527bb9}
+.ix-wine meter::-webkit-meter-optimum-value {background:var(--wine)}
+.ix-wine meter::-moz-meter-bar {background:var(--wine)}
+.ix-slots {display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:6px; padding-bottom:3px}
+.ix-card {display:flex; min-width:0; border-radius:7px; border:1px solid #dbe2ec; flex-direction:column;
+  gap:6px; padding:9px 4px 11px; align-items:center; color:var(--copy); background:var(--hover)}
+.ix-card.ix-owned {box-shadow:inset 0 -3px var(--wine)}
+.ix-card.ix-absent,.ix-unmeasured {background:repeating-linear-gradient(135deg,#f5f7fa,#f5f7fa 3px,#e9edf3 3px,#e9edf3 5px)}
+.ix-card.ix-absent {color:var(--muted)}
+.ix-card[aria-current],.ix-card:hover {outline:2px solid var(--wine); outline-offset:1px}
+.ix-card[aria-current] {background:var(--rose); color:var(--dark); border-color:white}
+.ix-card>span {font-size:11px; font-weight:550}
+.ix-card>b {font-size:12px}
+.ix-card>meter,.ix-card>.track {height:5px}
+@media(min-width:1500px) {
+  .ix-charts {grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))}
+  .ix-card {padding-inline:7px}
+  .ix-card>b {font-size:14px}
+}
+@media(max-width:1350px) {
+  .ix-racks {grid-template-columns:minmax(0,1fr)}
+  .ix-card {padding-inline:10px}
+}
+@media(max-width:1070px) {
+  .ix-probes,.ix-facts {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:960px) {
+  .ix-charts {grid-template-columns:minmax(0,1fr)}
+  .ix-card {padding-inline:6px}
+}
+@media(max-width:640px) {
+  .ix-slots {grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px}
+  .ix-card {padding:7px 5px 9px; gap:4px}
+  .ix-tabs a,.head .ix-tabs a {padding:6px 8px; font-size:12px}
+  .ix-scale {font-size:12px; grid-template-columns:76px minmax(24px,1fr) minmax(74px,auto); gap:7px}
+  .ix-scale b {max-width:110px}
+  .ix-facts b {font-size:13px}
+}
+.ix-racks>article:only-child,.ix-charts>article:only-child {grid-column:1 / -1}
+.ix-racks>article,.ix-charts>article {box-shadow:0 0 0 1px var(--line)}

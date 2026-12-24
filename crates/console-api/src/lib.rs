@@ -7,6 +7,8 @@
 #![forbid(unsafe_code)]
 
 pub mod artifact;
+pub mod billing;
+pub mod cost;
 pub mod read_model;
 pub mod tenancy;
 

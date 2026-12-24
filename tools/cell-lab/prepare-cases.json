@@ -1,0 +1,11 @@
+{
+  "default": {"case": "normal", "storage": "staging", "proof": "fixed", "decode_ms": 150, "hourly_yuan": 360},
+  "difference": {
+    "normal": "none", "future": "dependency", "omitted_required": "plan",
+    "fallback_missing": "plan", "duplicate_member": "activation", "no_slot": "receiver",
+    "gap": "prefix", "private": "prefix", "missing": "transfer", "old_generation": "registration",
+    "unsynced": "visibility", "revoked": "authorization", "cancelled": "cancel",
+    "reader": "release", "slot_changed": "slot", "late_grant": "window", "misbound": "target",
+    "corrupt": "content", "wrong_domain": "domain", "materialize": "none"
+  }
+}

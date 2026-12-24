@@ -1,0 +1,25 @@
+{
+  "schema": "tachy.token.gravity.cases.v1",
+  "input": {"token_gravity":{"slot_ms":80,"local_ms":110,"rate_kib_ms":1,"busy_kib":0,"resident_ranks":2,"fresh":true}},
+  "columns":["group","start_ms","extra_ms","copy_kib","preload","reason"],
+  "default": {
+    "A":["G1",180,100,48,false,"on_demand"],
+    "B":["G2",110,0,0,false,"local"],
+    "C":["G1",100,20,48,true,"overlap"],
+    "D":["G1",80,0,24,true,"overlap"],
+    "E":["G1",80,0,24,true,"overlap"],
+    "F":["G1",80,0,24,true,"overlap"]
+  },
+  "edits": [
+    [{"resident_ranks":0}, "F", ["G1",100,20,48,true,"overlap"]],
+    [{"resident_ranks":0,"local_ms":90}, "F", ["G2",90,0,0,false,"local"]],
+    [{"resident_ranks":0,"busy_kib":16}, "C", ["G1",100,20,48,true,"overlap"]],
+    [{"resident_ranks":0,"busy_kib":17}, "C", ["G1",180,100,48,false,"protected"]],
+    [{"busy_kib":17}, "D", ["G1",80,0,24,true,"overlap"]],
+    [{"resident_ranks":4}, "D", ["G1",80,0,0,false,"local"]],
+    [{"fresh":false}, "F", ["G1",null,null,null,false,"stale"]],
+    [{"slot_ms":0}, "F", ["G1",76,76,24,false,"no_overlap"]],
+    [{"rate_kib_ms":2}, "C", ["G1",80,0,48,true,"overlap"]],
+    [{"local_ms":10}, "A", ["G2",10,0,0,false,"local"]]
+  ]
+}

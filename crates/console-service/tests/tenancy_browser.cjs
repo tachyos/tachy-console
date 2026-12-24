@@ -13,26 +13,54 @@ async function verifyNavigation(page) {
   // real cluster. The product links are checked without accessing those ports.
   const ui = path.resolve(__dirname, '../../../ui');
   const entry = page.locator('#tenancy-entry');
+  const session = '1111222233334444';
+  let mode = 'demo';
   let enabled = false;
+  let observed = 'missing';
   const synthetic = {
     ok: true, nodes: [], signals: {}, policies: [], events: [], series: [],
     node_memory: [], services: [], devices: [], models: [], profiles: [], factories: [],
     runs: [], summary: {}, flow: [], demands: [], completions: [], stores: [],
     adapter_contract: {required: [], forbidden: []},
   };
-  for (const name of ['index.html', 'styles.css', 'app.js']) {
-    await page.route(url + '/' + name, route => route.fulfill({path: path.join(ui, name)}));
+  for (const name of ['index.html', 'styles.css', 'app.js', 'cluster.js', 'tasks.js',
+    'common.js', 'analysis.js', 'local.js', 'operations.js', 'history.js', 'factory.js', 'release.js', 'packages.js',
+    'token.js', 'token_flow.js', 'token_cost.js', 'token.css',
+    'token_business.js', 'token_allocation.js', 'token_billing.js', 'token_business.css',
+    'token_gravity.js', 'token_cell.js', 'token_window.js', 'token_scheduling.css', 'token_ready.js', 'token_ready.css',
+    'token_stream.js', 'token_stream.css', 'token_batch.js', 'token_batch.css',
+    'token_prepare.js', 'token_prepare.css', 'token_prepare_check.js', 'token_decision.js']) {
+    await page.route(url + '/' + name, route => name === 'index.html'
+      ? route.fulfill({contentType:'text/html', body:fs.readFileSync(path.join(ui,name),'utf8').replace('DEMO_SESSION_KEY',session)})
+      : route.fulfill({path: path.join(ui, name)}));
   }
   await page.route(url + '/api/**', route => {
-    const control = {service: 'tachy-console', ok: true, port: 7311, tenant_preview: enabled};
-    return route.fulfill({json: {...synthetic, checks: {console: control}}});
+    if (route.request().url() === url + '/api/mode')
+      return route.fulfill({json:{mode:'demo'}, headers:{'X-Console-Session':session}});
+    const control = {mode, service: 'tachy-console', ok: true, port: 7311, tenant_preview: enabled, control_only: true};
+    const asOf = observed === 'missing' ? undefined : Date.now() - (observed === 'stale' ? 61000 : 0);
+    return route.fulfill({json: {...synthetic, scope: 'localhost-read-model', as_of: asOf,
+      services: [{id: 'console', port: 7311, state: 'ready'}], checks: {console: control}}});
   });
   await page.goto(url + '/index.html');
-  await page.waitForFunction(() => document.querySelector('#overview-metrics').children.length > 0);
+  await page.waitForFunction(() => typeof window.loadDashboard === 'function' &&
+    document.querySelector('#overview-metrics')?.children.length > 0);
   assert.equal(await entry.isVisible(), false);
   assert.ok(!(await page.locator('#overview-metrics').textContent()).includes('undefined'));
   assert.equal(await entry.getAttribute('href'), null);
   enabled = true;
+  for (const state of ['missing', 'stale']) {
+    observed = state;
+    await page.evaluate(() => loadDashboard());
+    assert.equal(await entry.isVisible(), false);
+    assert.equal(await entry.getAttribute('href'), null);
+  }
+  observed = 'current';
+  mode = 'management';
+  await page.evaluate(() => loadDashboard());
+  assert.equal(await entry.isVisible(), false);
+  assert.equal(await entry.getAttribute('href'), null);
+  mode = 'demo';
   await page.evaluate(() => loadDashboard());
   assert.equal(await entry.isVisible(), true);
   assert.equal(await entry.getAttribute('href'), 'http://127.0.0.1:7311/tenancy');

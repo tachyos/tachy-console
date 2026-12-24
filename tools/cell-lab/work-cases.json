@@ -1,0 +1,8 @@
+{
+  "fast": {"change":{"net_kib_ms":2},"expect":[9,12,8,6,164,"started"]},
+  "drain": {"change":{"case":"cut","held_kib":96},"expect":[9,68,1,2,92,"budget"]},
+  "equal": {"change":{"case":"cut","held_kib":96,"gap_ms":12},"expect":[9,88,1,2,92,"deadline"]},
+  "later": {"change":{"case":"cut","gap_ms":120},"expect":[8,8,1,2,120,"budget"]},
+  "burst": {"change":{"case":"cut","gap_ms":1,"lead_ms":160},"expect":[11,167,3,4,160,"budget"]},
+  "crowded": {"change":{"held_kib":96,"gap_ms":1,"lead_ms":160},"expect":[15,174,1,8,167,"deadline"]}
+}

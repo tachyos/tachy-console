@@ -1,0 +1,14 @@
+{
+  "base": "batch-cases.json",
+  "order": ["demand", "once", "queued"],
+  "per_path": {"published_shards": 64, "planned_shards": 32, "matched": 8},
+  "probes": {
+    "normal": {"change": {}, "groups": [16, 16, 16], "reference_shards": [64, 64, 64]},
+    "late": {"change": {"case":"late"}, "groups": [16, 16, 16], "reference_shards": [64, 64, 64]},
+    "cancel": {"change": {"case":"cancel"}, "starts": [7, 7, 7]},
+    "corrupt": {"change": {"case":"corrupt"}, "starts": [7, 7, 7]},
+    "rebound": {"change": {"case":"rebound"}, "starts": [7, 7, 7]},
+    "blocked": {"change": {"held_kib":65}, "groups": [16, 16, 16], "reference_shards": [64, 64, 64]},
+    "single": {"change": {"gap_ms":120, "lead_ms":160, "wire_kib_ms":4}, "groups": [16, 8, 8], "reference_shards": [64, 32, 32]}
+  }
+}

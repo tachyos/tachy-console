@@ -1,0 +1,17 @@
+.measure,.measure>div,.measure-grid,.measure-grid label {display:grid;min-width:0;gap:16px}
+.measure {padding:var(--pad);grid-template-columns:1.18fr 1fr;gap:28px}
+.measure>div {align-content:start}
+.measure p,.measure li,.measure-tip {color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.measure-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 18px}
+.measure-grid label {font-size:13px;gap:5px}
+.measure-grid span {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.measure-grid small {color:var(--muted);font-size:12px}
+.measure-grid input,.measure-grid select {width:100%;min-width:0;min-height:37px;padding:7px 9px}
+.measure-check,.measure-total {padding:17px 20px;border-radius:10px;background:#f3f7fb}
+.measure-check ol {padding-left:20px;display:grid;gap:12px;margin:15px 0 0}
+.measure-total span {display:block;color:var(--muted);font-size:13px}
+.measure-total strong {font-size:28px;margin-right:6px;font-variant-numeric:tabular-nums}
+.measure-total p {margin-top:6px}
+.measure .measure-tip {color:var(--wine);padding:8px 0}
+@media(max-width:1100px){.measure {grid-template-columns:minmax(0,1fr);gap:18px}}
+@media(max-width:580px){.measure-grid {grid-template-columns:minmax(0,1fr)}}

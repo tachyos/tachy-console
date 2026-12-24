@@ -1,6 +1,6 @@
 # Tachy Console 商业级控制台与运维工作台设计
 
-> 文内版本 **v0.3**（2026-12-22）。
+> 文内版本 **v0.4**（2026-12-22）。
 
 ## 0. 设计原则
 
@@ -50,7 +50,11 @@ Tachy Console
 │   ├── 推理模板
 │   └── 部署与 Warp Profile
 ├── Tachy 运行
-│   ├── Token / Agent 工厂
+│   ├── Token 工厂
+│   │   ├── 运营总览与生产流程
+│   │   ├── 生产成本分析（与用量分析共用）
+│   │   └── 价格模拟、成本档案与对账（按权开放）
+│   ├── Agent 工厂
 │   ├── Loom Runs
 │   └── Tachy Data Layer
 └── 租户与治理
@@ -132,6 +136,8 @@ PlanDraft → Placement Preview → Stage Artifact → Canary → Health/Correct
 
 ### 2.6 Token Factory 与 Agent Factory
 
+先交付 [Token 工厂运营工作台](TOKEN_FACTORY_OPERATIONS.md)。上述层次表达信息关系，使用现有工厂页签和用量分析路由。首屏依次展示合格交付、单位完整成本、已结算净额与差额，固定范围、数据来源和时间。两个金额未核实时保留缺项入口。切换演示与生产须更换配置和数据作用域。
+
 Token Factory 视图显示 API、路由、Tokenizer、Prefill、Decode、KV Cache、Batch Scheduler、模型版本、队列、Goodput、TTFT、TPOT、失败、配额、SLO 和回滚。
 
 Agent Factory 视图显示 AgentRun、Planner、Model Worker、Tool Gateway、沙箱、Session、Memory、StateContract、人工升级、外部副作用和 Completion。工具调用显示 Intent、授权范围、输入摘要、输出摘要、风险和人工批准状态。
@@ -201,6 +207,12 @@ DataDemand → LogicalPlan → PlanBundle → TransferRequest → Completion
 
 **统一交互。** 拖选时窗同时支持键盘和起止时间输入。图形与同源表格共用选中项，每条状态均有文字。窄屏先展示结果与阻塞原因，再按需打开分片细节。过期或合成快照保留查看入口，禁用真实变更并说明缺失的证据。验收脚本见[集群运维 §3.7](CLUSTER_OPERATIONS_ARCHITECTURE.md)。
 
+### 3.4 从异常金额进入一次尝试（目标）
+
+运营者在趋势上选择时段，按 Cell 热力图定位副本。成本瀑布图解释哪一类支出变化，点入后展开资源时间和费用行。流程图一次只用一种单位显示去向。点失败分支进入原尝试和重试对照，确认哪些消耗已保留、哪个结果被计量。返回时恢复选中桶、版本和焦点。
+
+悬停的信息可以键盘访问，图形配文字和同源表格。窄屏优先显示范围、缺证、异常和当前结果。无权限时连占位数量、图例总数和下载链接也按授权裁剪。过期后保留可查历史并撤销旧预览。
+
 ## 4. 性能设计
 
 - UI 只读取批量、分页、摘要化的 Read Model。
@@ -247,5 +259,6 @@ DataDemand → LogicalPlan → PlanBundle → TransferRequest → Completion
 
 ## 更改记录
 
+- v0.4（2026-12-22）　在工厂与用量页串联生产总览、热力图、成本变化、损耗追踪和模拟。
 - v0.3（2026-12-22）　定义任务与工厂联动视图、过期快照处理和无障碍验收。
 - v0.2（2026-12-20）：增加租户与治理一级入口、范围切换、配额差异、审批和质量视图。

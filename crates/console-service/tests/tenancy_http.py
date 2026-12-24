@@ -77,6 +77,17 @@ def main():
             assert token not in output.stdout+output.stderr
             return json.loads(output.stdout) if success else output.stderr
 
+        db = Path(tmp) / "demo.db"
+        demo = [SERVICE, "--demo-db", db]
+        for flags in (["--demo-db"], ["--demo-db",db], ["--demo"], ["--demo-db",db,"--demo-db",db]):
+            assert subprocess.run([SERVICE,*flags],env=env,capture_output=True,timeout=5).returncode
+        assert not db.exists()
+        db.write_bytes(b"foreign")
+        assert subprocess.run(demo,env=env,capture_output=True,timeout=5).returncode
+        assert db.read_bytes()==b"foreign"
+        db.unlink()
+        subprocess.run(["python3","-IB",ROOT/"tools/demo_database.py","--demo-db",db],check=True)
+        env[key_env]=str(path)  # A stale variable must not turn on fixtures.
         with subprocess.Popen([SERVICE],env=env) as process:
             try:
                 ready(process)
@@ -86,18 +97,22 @@ def main():
                 old=call("/v1/plan/preview",body=json.loads(SAMPLE.read_text()))
                 assert not old["execution_allowed"] and not old["resource_lease"]
                 for endpoint in ("cluster","nodes","providers","routing/decisions","completions","audit-events"):
-                    assert call("/v1/"+endpoint)["meta"]["authority"]=="reference-only"
+                    assert call("/v1/"+endpoint,503)=={"ok":False,"mode":"management","error":"read_model_unavailable"}
+                assert call("/healthz")["mode"]=="management"
             finally:
                 process.terminate()
         assert not path.exists()
         env[key_env]=str(path)
         for invalid in ({key_env:"relative-file"}, {"TACHY_CONSOLE_BIND":"0.0.0.0"},
                         *({"TACHY_CONSOLE_PORT":raw} for raw in ("",f"0{port}",f"+{port}","７３１１",b"\xff"))):
-            assert subprocess.run([SERVICE],env=env|invalid,capture_output=True,timeout=3).returncode
+            assert subprocess.run(demo,env=env|invalid,capture_output=True,timeout=3).returncode
             assert not path.exists()
-        with subprocess.Popen([SERVICE],env=env) as process:
+        with subprocess.Popen(demo,env=env) as process:
             try:
                 ready(process)
+                assert call("/healthz")["mode"]=="demo"
+                for endpoint in ("cluster","nodes","providers","routing/decisions","completions","audit-events"):
+                    assert call("/v1/"+endpoint)["meta"]["authority"]=="reference-only"
                 assert path.stat().st_mode & 0o777 == 0o600
                 token=json.loads(path.read_text())["session_token"]
                 call("session",403)
@@ -182,7 +197,7 @@ def main():
             finally:
                 process.terminate()
         before=path.read_bytes()
-        assert subprocess.run([SERVICE],env=env,capture_output=True,timeout=3).returncode
+        assert subprocess.run(demo,env=env,capture_output=True,timeout=3).returncode
         assert path.read_bytes()==before
     print("PASS localhost synthetic session, scope isolation, generation, CLI, legacy compatibility")
 

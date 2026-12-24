@@ -1,0 +1,10 @@
+{
+  "original": "d192f5050ab2d1f0c392cff3805b0cf132bce0c3",
+  "evidence": "dae456dbc328b368800774b65651fc9869f21941",
+  "reason": "初稿把晚退情形的两次满组也计入可评估组次。旧版 batch-late 与独立毫秒推演均显示，按需第 3 笔在 176 ms 时 G2 仍占两位，到达一次第 2 笔在 112 ms 时 G2 也占两位。两次都只能评估 G1。保留原始先验，只更正这两处计数及对应片数。",
+  "late": {
+    "groups": [15, 15, 16],
+    "reference_shards": [60, 60, 64],
+    "only_g1": [{"mode": "demand", "phase": 3, "at": 176, "until": [194, 210]}, {"mode": "once", "phase": 2, "at": 112, "until": [152, 152]}]
+  }
+}

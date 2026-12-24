@@ -1,12 +1,29 @@
 # Tachy Console
 
-> AI 工厂的人机协同管理、监督和控制台设计仓。当前版本是 v0.8，本机商业级管理投影和 Rust 控制面参考服务已经可以运行，不宣称已经具备生产集群副作用能力。
+> 文内版本 **v0.9**（2026-12-23）。本机 Console 默认进入集群管理。指定独立的演示库才能使用工厂演练。
 
 ## 核心原则
 
 **数据安全和性能两手都要抓，两手都要硬，数据安全和性能在我们的生态系统中永远都是第一位重要的。**
 
 任何 UI、API、模型建议、提示词、策略、命令和实现都必须先保护数据身份、权限、完整性、隔离、可回退和审计，再在相同安全边界内追求性能。性能收益不能换取数据泄露、错误计算、权限扩大、不可审计副作用或未经验证的正确性。
+
+## 选择工作区
+
+```sh
+# 从本仓根目录启动未配置的管理工作区
+python3 -IB tools/console.py
+
+# 有清单和观测目录时运行这个命令
+python3 -IB tools/console.py --cluster "$PLAN" --observations "$OBS"
+
+# 演示专用，首次创建独立的 SQLite 文件
+./tools/start_factory_lab.sh --demo-db "$PWD/demo.sqlite3"
+```
+
+[本机 Web](http://127.0.0.1:7316/) 固定 7316，控制 API 固定 7311。完整服务用 `./tools/start_local_stack.sh` 并传同一组模式参数。管理模式保留 19 个业务入口，另有性能、会话、接入、清单和指南。操作员能校验、复核、导出和手工应用清单，不会通过网页向设备发令。
+
+[4+2 集群操作与验收](docs/CLUSTER_MANAGEMENT.md) · [显式演示](docs/LOCAL_DEMO.md) · [演练与历史回执](tools/FACTORY_LAB.txt)
 
 ## 系统定位
 
@@ -52,9 +69,9 @@ Loom Orchestrator → Warp Runtime → Provider / GPU / Sandbox
 - `crates/` Rust 契约、策略和 API 服务骨架
 - `ui/` Web UI 边界和页面设计
 
-模型仓库页面可以为 Hugging Face、ModelScope 和用户自定义受控仓库生成 `stage-preview`。预览执行来源和标识校验，但不会下载、执行 Shell 或激活节点。Data Layer 页面展示 `DataDemand → LogicalPlan → PlanBundle → TransferRequest → Completion`，并登记 TachyKV、TachyFS 以及第三方存储适配器。
+仅在显式演示模式中，模型仓库页面可以为 Hugging Face、ModelScope 和用户自定义受控仓库生成 `stage-preview`。预览执行来源和标识校验，但不会下载、执行 Shell 或激活节点。Data Layer 页面展示 `DataDemand → LogicalPlan → PlanBundle → TransferRequest → Completion`，并登记 TachyKV、TachyFS 以及第三方存储适配器。
 
-GPU 节点可以使用 CLI 生成能力快照或调用本地注册预览。`--probe` 输出包含 `nvidia_smi` 原始结果，并单独采集操作系统可见内存总量（`system_memory_total_kib`、`system_memory_source`）；在统一内存节点上两者会分开标注，不把系统内存当作独立显存。
+演示节点可以使用 CLI 生成能力快照或调用本地注册预览。`--probe` 输出包含 `nvidia_smi` 原始结果，并单独采集操作系统可见内存总量（`system_memory_total_kib`、`system_memory_source`）；在统一内存节点上两者会分开标注，不把系统内存当作独立显存。
 
 ```sh
 ./tools/tachy-node-register.py --probe
@@ -72,13 +89,16 @@ CLI 会对 preview 的 JSON 响应做二次脱敏。`token_proof`、bootstrap to
 
 运维人员可以使用 `tachyctl node preview-policy` 查看只读安全策略摘要、拒绝类别和生产接入前置闸门。该查询不读取节点状态，不写状态，不接入 mTLS，并始终把生产注册标记为不可用。
 
-`tachyctl audit list` 可以查看本机 preview 安全事件摘要。它只展示 `reference-only`、`materialized=false`、`state_written=false` 的只读投影，不是生产审计账本，也不代表节点状态已经持久化。
+当 7311 带 `--demo-db` 启动时，`tachyctl audit list` 可以查看本机 preview 安全事件摘要。它只展示 `reference-only`、`materialized=false`、`state_written=false` 的只读投影，不是生产审计账本，也不代表节点状态已经持久化。
 
 集群运维 CLI 归属本仓，命令为 `tachyctl`。当前只开放 Query 和安全预检：
 
 ```sh
+cargo run --manifest-path Cargo.toml -p tachyctl -- --json management status
+# 后两项参考查询仅对 7311 的演示模式开放
 cargo run --manifest-path Cargo.toml -p tachyctl -- cluster list
 cargo run --manifest-path Cargo.toml -p tachyctl -- node list
+# 联合预检用管理模式
 cargo run --manifest-path Cargo.toml -p tachyctl -- verify preflight
 ```
 
@@ -90,7 +110,7 @@ High 和 Critical 风险控制命令采用两名不同人工复核者审批。�
 
 ## 当前实现边界
 
-当前提交建立 Rust workspace、版本化 Schema、默认提示词和设计文档，并实现本机策略参考状态机、PlanDraft/DeploymentPlan 确定性规划器、控制面 HTTP 参考服务和商业级只读 Web 管理投影。Web 页面包含集群概览、监控、节点、加速器、模型仓库、部署与 Profile、Token/Agent 工厂、Loom Runs、Data Layer、审计和受控 AI Assistant。生产级身份认证、策略存储、持久化 Read Model、Command Store、NodeAgent RPC、模型 Worker、多租户隔离和真实 GPU/Provider 副作用仍未实现。当前页面只读取本机投影或执行 dry-run，不直接触发节点副作用。
+管理面以同代清单、Warp 主机和池统计、Infer 的 vLLM 单引擎时窗、Connector 自检、运营授权快照为输入。控制面参考服务仍保留策略和 PlanDraft 校验。没有接入模型、实例、实时观测或批准时不显示演练值。演示库、演示会话与管理端静态资源、接口分离。生产身份、租约、真实远程 KV 复用和实机性能仍需另验。
 
 ## 检查
 
@@ -107,6 +127,7 @@ cargo test --workspace --locked
 
 ## 版本记录
 
+- v0.9（2026-12-23）　区分默认管理与显式演练，补入 4+2 集群接入、状态查询和完整侧栏操作。
 - v0.7（2026-12-19）：增加商业级 Console UI 信息架构、监控中心、算力资源、模型仓库、工厂、Data Layer、审计和受控 AI Assistant 的本机只读实现。
 - v0.8（2026-12-19）：加入 `tachyctl` 只读 CLI 和安全预检，明确 `tachy-control` 只读事实适配边界。
 - v0.5（2026-12-19）：加入本机 Ollama 小模型演示网关、PlanDraft 校验、核心原则注入、真实模型输出审计和操作手册。演示服务只绑定 localhost，不宣称生产 API。

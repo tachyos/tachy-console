@@ -1,6 +1,6 @@
 # NodeAgent 注册与心跳 preview
 
-> 版本 v0.1。本文描述本机 Console 参考服务的安全校验路径，不提供生产注册能力。
+> 文内版本 **v0.2**（2026-12-23）。本文描述本机 Console 参考服务的安全校验路径，不提供生产注册能力。
 
 ## 安全边界
 
@@ -72,7 +72,7 @@ cargo run --manifest-path Cargo.toml -p tachyctl -- \
   --url http://127.0.0.1:7311 --json audit list
 ```
 
-该接口只展示参考投影中的注册/心跳 preview 结果，不是追加式生产审计账本。响应中的 `materialized=false`、`authority=reference-only`、`state_written=false` 和 `mtls=not-connected` 是强制边界，不能据此证明生产集群已经发生注册或心跳写入。
+7311 带 `--demo-db` 启动时该接口只展示参考投影中的注册/心跳 preview 结果，不是追加式生产审计账本。响应中的 `materialized=false`、`authority=reference-only`、`state_written=false` 和 `mtls=not-connected` 是强制边界，不能据此证明生产集群已经发生注册或心跳写入。
 
 该脚本只绑定本机回环地址，结束时会停止临时服务并删除临时文件。它不连接 Spark，不安装 NodeAgent，不申请 GPU，也不改变集群状态。
 
@@ -115,7 +115,7 @@ cargo test --workspace
 
 ## 演示网关的本地注册登记（仅 demo）
 
-本机 Console Web 演示网关（`tools/demo_server.py`，默认 `127.0.0.1:7316`）额外提供 `/api/node/enrollment/register`，用于手动演示“节点主动向 Console 注册”的完整请求方向。它只把节点上报的能力快照写入本地 demo 注册表（环境变量 `TACHY_NODE_REGISTRY` 指定，默认 `tachy-console/run/enrolled-nodes.json`），响应 `mode="demo-node-registration"`、`state_written=true`、`authority="local-demo-only"`、`issued=false`、`token_stored=false`、`mtls="not-connected"`。它不保存 bootstrap token，不签发证书，不写生产节点账本。
+显式启动的 Console Web 演示网关（`tools/start_factory_lab.sh --demo-db "$DB"`，固定 `127.0.0.1:7316`）额外提供 `/api/node/enrollment/register`，用于手动演示“节点主动向 Console 注册”的完整请求方向。它只把节点上报的能力快照写入指定 SQLite 演示库的登记表，响应 `mode="demo-node-registration"`、`state_written=true`、`authority="local-demo-only"`、`issued=false`、`token_stored=false`、`mtls="not-connected"`。它不保存 bootstrap token，不签发证书，不写生产节点账本。
 
 节点侧使用同一脚本的 `--register` 参数，`--bootstrap-token -` 可从标准输入读取一次性 token，避免出现在命令行参数里：
 
@@ -130,6 +130,10 @@ printf '%s\n' "$BOOTSTRAP_TOKEN" | python3 tools/tachy-node-register.py \
 能力快照同时采集节点操作系统可见内存总量：Linux 读取 `/proc/meminfo` 的 `MemTotal`，macOS 回退 `sysctl -n hw.memsize`，字段为 `system_memory_total_kib` 与 `system_memory_source`，汇总为 `system_memory_total_gib`。在 GB10 这类统一内存节点上，`nvidia-smi` 的 `memory.total` 返回 `[N/A]`，汇总保留原始值 `memory_total="[N/A]"`，并用 `memory_total_reported=null` 标明驱动未上报独立显存；读模型据此显示“显存总量未上报（驱动返回 [N/A]）”，再把操作系统内存单独标成“系统统一内存 N GiB（非独立显存）”，不把它当成独立显存容量。占用仍为未知，Placement 继续 `blocked`。设备表“分配”列显示 `allocation`（`unknown`），“健康”列显示状态 token `registered-occupancy-unknown`。
 
 
+## 管理模式的物理主机
+
+请按[操作说明](CLUSTER_MANAGEMENT.md)用清单和 Warp 观测核验 GPU、主存、链路与共享池。演示登记接口、演示凭据和演示审计投影不能用于加入真实集群。现有 `TACHY_NODE_REGISTRY` 文件不会被管理端导入。
+
 ## 生产接入前的剩余工作
 
 1. 绑定真实身份提供方和 mTLS 中间件。
@@ -139,3 +143,7 @@ printf '%s\n' "$BOOTSTRAP_TOKEN" | python3 tools/tachy-node-register.py \
 5. 由 Loom/Warp 的授权控制面决定资源租约，禁止注册请求直接获得 GPU 或执行权限。
 
 在这些工作完成前，生产注册命令必须保持不可用，Console UI 只能显示 preview 和拒绝证据。
+
+## 更改记录
+
+- v0.2（2026-12-23）　演示登记按指定库隔离，管理模式改用清单与 Warp 实机观测。

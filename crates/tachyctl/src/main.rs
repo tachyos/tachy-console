@@ -8,6 +8,8 @@
 //! tenant-scope, durable idempotency, approval, Completion, and rollback gates
 //! are implemented by the Console service.
 
+mod lab;
+mod management;
 mod scoped;
 use serde_json::Value;
 use std::env;
@@ -16,13 +18,13 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::process::ExitCode;
 use std::time::Duration;
-use tachy_control_http::{CONSOLE_PORT, CONTROL_PORTS, registered_role};
+use tachy_control_http::{CONSOLE_PORT, CONSOLE_WEB_PORT, CONTROL_PORTS, registered_role};
 
 const DEFAULT_URL: &str = "http://127.0.0.1:7311";
 const FORBIDDEN_DIGIT: char = '4';
 
 fn usage() -> &'static str {
-    "tachyctl (read-only preview)\n\nUSAGE:\n  tachyctl [--url URL] [--json] cluster list\n  tachyctl [--url URL] [--json] node list\n  tachyctl [--url URL] [--json] provider list\n  tachyctl [--url URL] [--json] route list\n  tachyctl [--url URL] [--json] completion list\n  tachyctl [--url URL] [--json] --body-file FILE node register-preview\n  tachyctl [--url URL] [--json] --body-file FILE node heartbeat-preview\n  tachyctl [--url URL] [--json] node preview-policy\n  tachyctl [--url URL] [--json] audit list\n  tachyctl [--url URL] [--json] health\n  tachyctl [--url URL] [--json] verify ports\n  tachyctl [--url URL] [--json] verify preflight\n\nSYNTHETIC PREVIEW (loopback only; no production commands):\n  tachyctl --session-file FILE tenant list\n  tachyctl --session-file FILE --generation N tenant select SCOPE_DIGEST\n  tachyctl --session-file FILE --generation N [--limit 1..32] [--cursor ID] cluster|node|provider|route|completion|audit list\n  tachyctl --session-file FILE --generation N quality list\n  tachyctl --session-file FILE --generation N --body-file DRAFT plan preview\n\nEnvironment:\n  TACHY_CONSOLE_URL   default http://127.0.0.1:7311\n  verify ports checks the standard registry offline. Local test overrides cannot pass this check.\n\nWrite commands are intentionally unavailable until the Console production\nidentity, tenant, idempotency, approval, Completion, and rollback gates pass."
+    "tachyctl (read-only)\n\nUSAGE:\n  tachyctl [--url URL] [--json] management status     (Console Web 7316)\n  tachyctl [--url URL] [--json] cluster list\n  tachyctl [--url URL] [--json] node list\n  tachyctl [--url URL] [--json] provider list\n  tachyctl [--url URL] [--json] route list\n  tachyctl [--url URL] [--json] completion list\n  tachyctl [--url URL] [--json] --body-file FILE node register-preview\n  tachyctl [--url URL] [--json] --body-file FILE node heartbeat-preview\n  tachyctl [--url URL] [--json] node preview-policy\n  tachyctl [--url URL] [--json] audit list\n  tachyctl [--url URL] [--json] health\n  tachyctl [--url URL] [--json] verify ports\n  tachyctl [--url URL] [--json] verify preflight\n\nSYNTHETIC PREVIEW (loopback only; no production commands):\n  tachyctl --session-file FILE tenant list\n  tachyctl --session-file FILE --generation N tenant select SCOPE_DIGEST\n  tachyctl --session-file FILE --generation N [--limit 1..32] [--cursor ID] cluster|node|provider|route|completion|audit list\n  tachyctl --session-file FILE --generation N quality list\n  tachyctl --session-file FILE --generation N --body-file DRAFT plan preview\n\nLOCAL FACTORY LAB (read-only simulation on 127.0.0.1:7316):\n  tachyctl [--json] [--url URL] lab snapshot platform|alpha|alpha-one|alpha-two|beta\n  tachyctl [--json] [--url URL] lab receipt IDEMPOTENCY_KEY\n  tachyctl [--json] [--url URL] lab cost A|B|owned|inclusive|production|zero|-\n  tachyctl [--json] [--url URL] lab delivery four|retry2|retry3|single8 CASE QUALITY\n  tachyctl [--json] [--url URL] lab allocation|billing demo|-\n  tachyctl [--json] [--url URL] lab gravity demo|-\n  tachyctl [--json] [--url URL] lab window demo|-\n  tachyctl [--json] [--url URL] lab batch demo|expand|normal|late|cancel|corrupt|rebound|-\n  tachyctl [--json] [--url URL] lab stream demo|normal|gap|cancel|corrupt|rebound|late|cut|-\n  tachyctl [--json] [--url URL] lab ready demo|ready|expired|gap|relist|project|revision|destination|registration|revoked|budget|stale|corrupt|rebound|-\n  tachyctl [--json] [--url URL] lab prepare demo|CASE|-\n  Prepare cases include normal, future, omitted_required, fallback_missing,\n  duplicate_member, no_slot, gap, private, missing, old_generation, unsynced,\n  revoked, cancelled, reader, slot_changed, late_grant, misbound, corrupt,\n  wrong_domain and materialize. For stdin, supply one token_prepare object with\n  case, storage (staging|shared), proof (fixed|estimated|filtered|no_candidate|\n  no_supply|prefill), decode_ms (0..300) and hourly_yuan (0..10000, 0 unknown).\n  tachyctl [--json] [--url URL] lab cell SCENARIO\n  SCENARIO is ready, prefix, full, duplicate, stale, corrupt, rebound, cancelled,\n  unused, late_reader, recovered, lost_member or unmetered.\n  Use - for one cost, allocation, billing, gravity, ready, stream, batch, prepare or window request on stdin (maximum 8192 bytes).\n  Delivery CASE is ready. The four dataset also supports missing, duplicate, stale, hole,\n  cancelled, unauthorized and unused. QUALITY is passed, pending, failed, late or timeout.\n  Lab defaults to http://127.0.0.1:7316. This exact URL is also accepted explicitly.\n  Isolated tests may use unregistered 127.0.0.1 ports without the digit 4.\n  Lab queries never use session files or TACHY_CONSOLE_URL.\n\nEnvironment:\n  TACHY_CONSOLE_URL   default http://127.0.0.1:7311\n  verify ports checks the standard registry offline. Local test overrides cannot pass this check.\n\nWrite commands are intentionally unavailable until the Console production\nidentity, tenant, idempotency, approval, Completion, and rollback gates pass."
 }
 
 fn main() -> ExitCode {
@@ -64,17 +66,44 @@ fn run(args: Vec<String>) -> Result<(), String> {
                 scoped.limit = Some(param()?.parse().map_err(|_| "invalid limit")?)
             }
             "--cursor" if scoped.cursor.is_none() => scoped.cursor = Some(param()?),
+            "-" if positionals == ["lab", "cost"]
+                || positionals == ["lab", "allocation"]
+                || positionals == ["lab", "billing"]
+                || positionals == ["lab", "gravity"]
+                || positionals == ["lab", "window"]
+                || positionals == ["lab", "ready"]
+                || positionals == ["lab", "prepare"]
+                || positionals == ["lab", "stream"]
+                || positionals == ["lab", "batch"] =>
+            {
+                positionals.push(arg)
+            }
             value if value.starts_with('-') || value.is_empty() => {
                 return Err("unknown, repeated or empty option".into());
             }
             value => positionals.push(value.to_owned()),
         }
     }
-    if scoped.file.is_some()
+    let has_scope_options = scoped.file.is_some()
         || scoped.generation.is_some()
         || scoped.limit.is_some()
-        || scoped.cursor.is_some()
-    {
+        || scoped.cursor.is_some();
+    if positionals.first().is_some_and(|p| p == "management") {
+        if has_scope_options || body_file.is_some() || positionals != ["management", "status"] {
+            return Err(
+                "expected management status without credentials, paging or --body-file".into(),
+            );
+        }
+        print_value(management::status(web_port(url.as_deref())?)?, json);
+        return Ok(());
+    }
+    if positionals.first().is_some_and(|p| p == "lab") {
+        if has_scope_options || body_file.is_some() {
+            return Err("lab queries do not accept credentials, paging or --body-file".into());
+        }
+        return lab::run(url.as_deref(), &positionals[1..], json);
+    }
+    if has_scope_options {
         return scoped.run(url.as_deref(), &positionals, body_file.as_deref(), json);
     }
     let url = url
@@ -95,15 +124,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
     match command.as_str() {
         "cluster list" => print_value(get_json(&url, "/v1/cluster")?, json),
         "node list" => {
-            let cluster = get_json(&url, "/v1/cluster")?;
-            let nodes = cluster
-                .get("nodes")
-                .cloned()
-                .unwrap_or_else(|| Value::Array(vec![]));
-            print_value(
-                serde_json::json!({"nodes": nodes, "source": "/v1/cluster"}),
-                json,
-            );
+            let mut list = get_json(&url, "/v1/nodes")?;
+            let obj = list.as_object_mut().ok_or("invalid nodes response")?;
+            if !obj.get("nodes").is_some_and(Value::is_array) {
+                return Err("invalid nodes response".into());
+            }
+            obj.insert("source".into(), Value::String("/v1/nodes".into()));
+            print_value(list, json);
         }
         "health" => print_value(get_json(&url, "/healthz")?, json),
         "provider list" => print_value(get_json(&url, "/v1/providers")?, json),
@@ -148,6 +175,24 @@ fn parse_url(url: &str) -> Result<(&str, u16), String> {
     Ok((host, port))
 }
 
+const BAD_URL: &str =
+    "expected http://127.0.0.1:7316 or an unregistered loopback test port without digit 4";
+
+fn web_port(url: Option<&str>) -> Result<u16, &'static str> {
+    let Some(url) = url else {
+        return Ok(CONSOLE_WEB_PORT);
+    };
+    let (_, port) = parse_url(url).map_err(|_| BAD_URL)?;
+    if url != format!("http://127.0.0.1:{port}")
+        || port < 1024
+        || port.to_string().contains(FORBIDDEN_DIGIT)
+        || (port != CONSOLE_WEB_PORT && registered_role(port).is_some())
+    {
+        return Err(BAD_URL);
+    }
+    Ok(port)
+}
+
 fn preview_target(url: &str) -> Result<(&str, u16), String> {
     let (host, value) = parse_url(url)?;
     tachy_control_http::port(Some(value.to_string().as_ref()), CONSOLE_PORT)
@@ -180,6 +225,16 @@ fn request_json(
     token: Option<&str>,
 ) -> Result<Value, String> {
     let (host, port) = preview_target(base_url)?;
+    send_json(host, port, path, body, token)
+}
+
+fn send_json(
+    host: &str,
+    port: u16,
+    path: &str,
+    body: Option<&[u8]>,
+    token: Option<&str>,
+) -> Result<Value, String> {
     let method = if body.is_some() { "POST" } else { "GET" };
     let body = body.unwrap_or_default();
     if body.len() > 32 * 1024 {
@@ -221,6 +276,15 @@ fn request_json(
     let value: Value = serde_json::from_str(body).map_err(|_| "invalid Console JSON")?;
     if !(200..300).contains(&status) {
         // Never print the response body, even if a server embeds a secret in an error string.
+        if status == 503 && value["error"] == "read_model_unavailable" {
+            return Err(
+                "Console read model unavailable. For the local inventory use management status"
+                    .into(),
+            );
+        }
+        if status == 404 && path == "/api/management/status" {
+            return Err("management status requires the management Web service".into());
+        }
         let reason = match (status, value["security_gate"].as_str()) {
             (_, Some("rejected-before-state-write")) => "rejected-before-state-write",
             (409, _) => "intent conflict",
@@ -370,7 +434,7 @@ mod tests {
                 "unexpected registry pass for {port}"
             );
         }
-        assert_eq!(port_report(7316)["registered_role"], "tachy-console-demo");
+        assert_eq!(port_report(7316)["registered_role"], "tachy-console-web");
         assert_eq!(port_report(8521)["registered_role"], "tachy-control-http");
         assert!(port_report(9999)["registered_role"].is_null());
         assert!(preview_target("http://localhost:7314").is_err());

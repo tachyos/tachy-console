@@ -1,6 +1,6 @@
 # 本机控制面验证运行手册
 
-> 文内版本 **v0.2**（2026-12-20）。
+> 文内版本 **v0.3**（2026-12-23）。
 
 ## 核心原则
 
@@ -87,7 +87,7 @@ cargo test --manifest-path /Users/kongl/Documents/Axon/KVBox/tachy-console/Cargo
 | Loom service | 7312 | 127.0.0.1 | 调度契约校验 |
 | Warp Provider | 7313 | 127.0.0.1 | Profile 契约校验 |
 | TachyInfer Provider | 7315 | 127.0.0.1 | InferPlan 契约校验 |
-| Console web demo | 7316 | 127.0.0.1 | 本机演示 UI |
+| Console Web | 7316 | 127.0.0.1 | 管理与显式演练互斥 |
 | tachy-control gRPC | 8520 | 127.0.0.1 | 数据语义只读查询 |
 | tachy-control HTTP | 8521 | 127.0.0.1 | 健康检查和 Prometheus |
 | tachy-control JOIN | 8522 | 127.0.0.1 | KV 引擎自注册 |
@@ -109,7 +109,7 @@ cargo test --manifest-path /Users/kongl/Documents/Axon/KVBox/tachy-console/Cargo
 
 ### 7. Web 管理台验证
 
-本机 Web 管理台的自动化检查使用 `tools/e2e_console_ui.sh`。它验证页面导航、读模型端点、M6 候选预览和 Spark 未知占用阻断。页面按钮不代表已经执行副作用，NodeAgent、身份认证、命令账本和审计链未接入前，写操作必须保持禁用或明确拒绝。
+本机 Web 管理台的自动化检查使用 `tools/e2e_console_ui.sh`。它按当前模式验证管理摘要和演练排除，或演示导航、M6 候选预览和 Spark 未知占用阻断。页面按钮不代表已经执行副作用，NodeAgent、身份认证、命令账本和审计链未接入前，写操作必须保持禁用或明确拒绝。
 
 ### 8. CLI 验证
 
@@ -134,6 +134,22 @@ cargo run --manifest-path /Users/kongl/Documents/Axon/KVBox/tachy-console/Cargo.
 
 在 Command API、持久化幂等存储、身份认证中间件和真实 NodeAgent 接入之前，本机服务只能作为控制契约参考服务，不能作为生产集群控制器。
 
+## 管理版入场验证
+
+按[操作说明](CLUSTER_MANAGEMENT.md)核对六台主机与 32 张规划卡，初次启动的可见卡数应为零，TTFT 和 TPS 应为空。完整现场验收仍待硬件。以下离线测试需要同级仓、已构建的 Console 与演练程序，以及 Chrome、Playwright。它们使用临时目录和隔离的回环端口。
+
+```sh
+python3 -IB ../tachy-ecosystem/tests/integration/vllm-cluster/verify.py
+python3 -B -m unittest discover -s tools -p 'test_*.py'
+node tools/test_management_browser.cjs
+node tools/test_admin_browser.cjs
+node tools/test_insights.cjs
+node tools/test_business.cjs
+node tools/test_planning.cjs
+```
+
+用不同演示库核对身份切换、原回执、浏览器旧请求与重新打开。管理版逐一点击侧栏业务和管理工具。删除观测、使用旧代和不同时窗，核对原值及时撤下。管理网页不发令，操作员核验草稿后用 `cluster.py apply` 明确推进代次。
+
 ## 联合服务预检
 
 在本机执行以下脚本可启动 `tachy-control`、Loom、Warp、TachyInfer 和 Console，验证能力事实、有效引用、旧引用拒绝、Console 聚合预检及 `tachyctl` 的安全阻断行为：
@@ -156,4 +172,5 @@ bash tools/spark_capability_probe.sh
 
 ## 更改记录
 
+- v0.3（2026-12-23）　纳入双模式、侧栏、四仓采集与真机试验前置核对。
 - v0.2（2026-12-20）：补全参考预检的预期阻断、租户拒绝路径和性能比较前置条件。

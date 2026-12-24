@@ -4,6 +4,8 @@
 //! model. It does not download arbitrary URLs, expose a cache path, or enter a
 //! Warp execution hot path.
 
+pub mod transfer;
+
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 

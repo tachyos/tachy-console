@@ -1,0 +1,66 @@
+#planning {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:var(--gap); min-width:0;
+  overflow-wrap:anywhere; container-type:inline-size;
+}
+.plan-columns {display:grid; gap:var(--gap); grid-template-columns:minmax(0,1.85fr) minmax(310px,1fr)}
+.plan-columns>.panel {min-width:0}
+#planning .plan-register {grid-template-columns:1.2fr 1fr 1fr}
+#planning .plan-shape {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#planning input[readonly],#planning select:disabled {background:var(--fog); color:var(--copy)}
+#planning select,#planning .fields input {width:100%; min-width:0}
+#planning .actions {font-size:13px}
+#planning .actions>span {min-width:0}
+#planning .link {max-width:100%; overflow-wrap:anywhere}
+#planning .actions>.link {flex-shrink:1}
+#planning .gpu-list,.plan-host-info {margin:0}
+#planning .prose {min-width:0}
+.plan-evidence p,.plan-evidence .actions {margin:8px 0; font-size:13px}
+.plan-evidence .pair>div,.plan-evidence>div {min-width:0}
+.plan-evidence dl,.plan-columns dl {grid-template-columns:auto minmax(0,1fr)}
+.plan-source {border-top:1px solid var(--line)}
+.plan-issues {display:flex; flex-wrap:wrap; gap:7px}
+.plan-issues span {background:var(--amber); color:var(--gold); padding:4px 8px; border-radius:6px; font-size:12px}
+.plan-count {display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap}
+.plan-count strong {font-size:26px; color:var(--text)}
+.plan-count span {font-size:13px; color:var(--copy)}
+#plan-preview meter {height:8px}
+#plan-preview dl {padding-bottom:14px; border-bottom:1px solid var(--line)}
+#plan-preview a.link {justify-self:start}
+#planning #plan-preview .amber {color:var(--gold)}
+#plan-message.error {color:#ae2237}
+#plan-message.valid {color:var(--green)}
+#planning .plan-cards {margin-top:3px}
+.plan-host {
+  display:grid; align-items:center; gap:11px; grid-template-columns:minmax(112px,1fr) minmax(0,2fr) auto;
+  padding-block:13px; border-top:1px solid var(--line);
+}
+.plan-host:last-child {border-bottom:1px solid var(--line)}
+.plan-host-info {display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0}
+.plan-host-info small {color:var(--muted); flex:1 0 100%; font-size:11px}
+#planning .plan-host .gpu-list {display:grid; grid-template-columns:repeat(auto-fit,minmax(29px,1fr)); gap:5px}
+#planning .gpu-list label {min-width:0}
+#planning .gpu-list input {padding:0; min-height:0}
+#planning .gpu-list span {width:100%; min-width:0}
+#planning .gpu-list input:disabled {cursor:not-allowed}
+#planning .gpu-list input:checked+span {font-weight:650; box-shadow:inset 0 -2px var(--wine)}
+#planning .gpu-list input:enabled:hover+span {border-color:var(--wine)}
+@container (max-width:1060px) {
+  .plan-host {grid-template-columns:minmax(0,1fr) auto; gap:10px}
+  .plan-host-info small {flex:auto; min-width:0}
+  .plan-host .gpu-list {grid-column:1/-1; grid-row:2}
+}
+@container (max-width:880px) {
+  .plan-columns {grid-template-columns:minmax(0,1fr)}
+  #plan-preview dl {grid-template-columns:repeat(2,auto minmax(0,1fr))}
+  .plan-host {grid-template-columns:minmax(115px,1fr) minmax(0,2fr) auto}
+  .plan-host .gpu-list {grid-column:2; grid-row:1}
+}
+@container (max-width:600px) {
+  #planning .plan-register,.plan-evidence {grid-template-columns:minmax(0,1fr)}
+  #planning .plan-shape label:nth-child(-n+2) {grid-column:1/-1}
+  .plan-host {grid-template-columns:minmax(0,1fr) auto}
+  .plan-host .gpu-list {grid-column:1/-1; grid-row:2}
+  #plan-preview dl {grid-template-columns:auto minmax(0,1fr)}
+  #planning .pick {flex-wrap:wrap}
+  #planning .pick select {max-width:100%}
+}

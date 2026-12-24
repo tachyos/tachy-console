@@ -1,0 +1,26 @@
+D-E42  2026-12-23  仅限本机合成演练
+权威输入与独立预期位于 tachy-ecosystem 的 tests/integration/factory-console/compute-preparation。
+第一份冻结提交 7519c7a594a751e9fffdd626b5e476dcb65f154d 给出 protocol.txt 与 cases.json。
+同窗经营输入和逐档预期冻结于 8fd132a708b43ee8d6ce3713a4cd95a6594885e8 的 windows.json 和 windows.txt。
+本仓 windows.json 只保留五组输入，去掉独立预期。推理实例为部署视图，沿用 G1、G2，不修改部署协议。
+
+输入为一个对象，且必须恰有一个 token_prepare。演示输入如下。
+{"token_prepare":{"case":"normal","storage":"staging","proof":"fixed","decode_ms":150,"hourly_yuan":360}}
+
+case 的选择见 prepare-cases.json。storage 为 staging 或 shared。proof 为 fixed、estimated、
+filtered、no_candidate、no_supply 或 prefill。decode_ms 是 G1 可以解码的时刻，整数 0–300。
+hourly_yuan 是八卡基础成本估值，整数 0–10000，0 保留未知。禁止附加字段、命令、地址或凭证。
+只读 HTTP 入口 /api/lab/token/prepare 要求平台演练范围。CLI 支持 lab prepare demo、场景名或 -。
+
+计算与接收
+  固定参考 host-odd-sum-v1。四个目标复制同样的原始前缀，只扣一次实用工作。
+  临读内容不符即拒绝候选，不产生任何模型输出。主、备同时校验，回退可本地产生最多 80 项。
+  本次依赖与值来自本机整数程序，时间来自可重放事件。前缀与逐步状态不能改写，授权由样例给出。
+  独立暂存的计算槽在 80 ms 可用，末片 100 ms 同步。共槽从 80 ms 领取，写入及同步顺延 80 ms。
+  最后一位读者延后退出时，最后归还也延后 30 ms。重复兑现同一交付不增产量。无生产执行或租约。
+
+独立对照
+  绑定轨迹在 G1。三个部署布局为另一种放置推演，逻辑卡 8 离线不影响实际演练环境。
+  未绑定候选在同一请求的独立快照中假设所需前缀全驻留。原目标选最早开工，首词元为只读对照。
+  授权、供给或时间关系不足时不出旁路选择。缺可证下界时仍按所有合法候选复核。
+  费用与产量取同一档合成窗口，独立于 T001 的一次交接。不能据此决定启用生产配置或计费。

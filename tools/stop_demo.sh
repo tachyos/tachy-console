@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-if pgrep -f '/opt/homebrew/opt/ollama/bin/ollama serve' >/dev/null; then
-  pkill -f '/opt/homebrew/opt/ollama/bin/ollama serve' || true
+if (( $# > 1 )) || { (( $# )) && [[ "$1" != --web ]]; }; then
+  echo "Usage: $0 [--web]" >&2
+  exit 1
 fi
-echo "Tachy Console demo server runs in the current terminal. Press Ctrl-C there to stop it."
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+exec python3 -IB "$ROOT/tools/console.py" --stop

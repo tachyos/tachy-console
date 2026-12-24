@@ -1,0 +1,28 @@
+{
+  "schema": "tachy.token.window.cases.v1",
+  "input": {"token_window":{"gap_ms":32,"link_kib_ms":2,"protect_kib_ms":1,"held_kib":0,"root_kib":384,"cancel_first":false,"fresh":true}},
+  "columns": ["phase","at_ms","group","room_kib","credit_kib","budget_kib","outcome","release_ms"],
+  "default": [
+    [1,  0,"G1",144,48,384,"admitted",100],
+    [2, 32,"G1", 96,32,336,"rate",null],
+    [3, 64,"G1", 96,48,336,"admitted",164],
+    [4, 96,"G2", 48,32,288,"rate",null],
+    [5,128,"G1", 96,48,288,"admitted",228],
+    [6,160,"G2", 48,32,240,"rate",null],
+    [7,192,"G1", 96,48,240,"admitted",292],
+    [8,224,"G2", 48,32,192,"rate",null]
+  ],
+  "totals":["grants","cancelled","deferred","charged_kib","peak_held_kib","final_held_kib","end_ms","required_kib_s","available_kib_s","rate_fit"],
+  "edits":[
+    [{},[4,0,4,192,96,0,292,1500,1000,false]],
+    [{"gap_ms":48},[8,0,0,384,144,0,436,1000,1000,true]],
+    [{"gap_ms":47},[4,0,4,192,96,0,382,1022,1000,false]],
+    [{"gap_ms":24,"link_kib_ms":3},[6,0,2,288,144,0,220,2000,2000,true]],
+    [{"gap_ms":100,"held_kib":96,"cancel_first":true},[8,1,0,384,144,96,800,480,1000,true]],
+    [{"gap_ms":100,"held_kib":97},[0,0,8,0,97,97,700,480,1000,true]],
+    [{"gap_ms":100,"root_kib":95,"cancel_first":true},[1,1,7,48,48,0,700,480,1000,true]],
+    [{"fresh":false},[0,0,8,0,0,0,224,1500,1000,false]],
+    [{"link_kib_ms":1},[0,0,8,0,0,0,224,1500,0,false]],
+    [{"cancel_first":true},[4,1,4,192,96,0,292,1500,1000,false]]
+  ]
+}

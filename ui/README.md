@@ -28,10 +28,8 @@
 6. Review，风险、人工审批、双人审批和执行证据
 7. Timeline，命令、审计、版本和可重放事实
 
-当前本机 Web demo 已提供 Fleet、Catalog、Plan Studio 和 Runs & Evidence 四个
-可查看区域。它通过 `tools/demo_server.py` 读取 7311、7312、7313 和 7315 的
-安全控制面投影，并在 Placement Preview 中把未知的 Spark 占用作为阻断条件。
-这些投影不等同于生产 Read Model。真实节点管理、部署激活、排空、升级、撤回
-和审计查询仍需要 NodeAgent、身份认证、持久化事件和 Command API。
+当前 `management/` 是管理端独立入口，使用原生模块。左栏业务页面与演示同名，按部署清单、实际观测、授权记录和未下发草稿组织内容。[操作手册](../docs/CLUSTER_MANAGEMENT.md) 列出全部 24 项。管理端不导入本目录的演示模块。
+
+本目录根下的页面仅在 `--demo-db PATH` 下由演示服务提供。它核对演示模式的 7311，保留原有演练、合成会话和可选的本地模型演示。切换进程后刷新会话，旧标签不得往另一库重放命令。`tools/test_management_browser.cjs` 和 `tools/test_admin_browser.cjs` 从实际导航复核入口、来源、操作和小屏。
 
 模型和人工使用同一个版本化 API 和策略链。模型可以提交计划草案和审批请求，不能自行批准、扩大能力、改变来源白名单或绕过制品验证。

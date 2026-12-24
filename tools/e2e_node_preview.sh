@@ -125,7 +125,7 @@ def matrix():
     health = get("/healthz")
     require(health["service"] == "tachy-console" and health["ok"] is True
             and health["control_only"] is True and health["port"] == port
-            and health["tenant_preview"] is False, "unexpected Console identity")
+            and health["mode"] == "demo" and health["tenant_preview"] is False, "unexpected Console identity")
     base = dict(cluster_id="local-dev", tenant_id="tenant-a", node_id="m6-local",
                 node_identity="node:m6-local:key-1", node_agent_version="node-agent.v0.1",
                 environment_epoch="env-local-1", capability_revision="cap:metal:v1",
@@ -145,7 +145,8 @@ def matrix():
     audit = get("/v1/audit-events")
     meta = audit["meta"]
     events = audit["events"]
-    require(audit["ok"] is True and audit["mode"] == "reference-audit-projection"
+    require(audit["ok"] is True and audit["console_mode"] == "demo"
+            and audit["mode"] == "reference-audit-projection"
             and meta["materialized"] is False and meta["state_written"] is False
             and meta["mtls"] == "not-connected" and isinstance(events, list) and events
             and all(event["state_written"] is False and event["authority"] == "reference-only"
@@ -155,13 +156,15 @@ def matrix():
 with tempfile.TemporaryDirectory(prefix="tachy-node-preview-") as tmp:
     directory = Path(tmp)
     log = directory / "service.log"
+    db = directory / "preview.db"
+    subprocess.run(["python3", "-IB", "tools/demo_database.py", "--demo-db", db], check=True)
     with log.open("xb") as output:
-        child = subprocess.Popen([bins["tachy-console-service"]], env=env,
+        child = subprocess.Popen([bins["tachy-console-service"], "--demo-db", db], env=env,
                                  stdout=output, stderr=subprocess.STDOUT)
         try:
             for sig in (signal.SIGTERM, signal.SIGHUP):
                 signal.signal(sig, interrupt)
-            marker = f"tachy-console-service listen={HOST}:{port} synthetic_preview=false"
+            marker = f"tachy-console-service listen={HOST}:{port} mode=demo synthetic_preview=false"
             deadline = time.monotonic() + 5
             while marker not in log.read_text(encoding="utf-8").splitlines():
                 running()

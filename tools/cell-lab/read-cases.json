@@ -1,0 +1,11 @@
+{
+  "schema": "tachy.token.cell.read-cases.v1",
+  "expect": {
+    "corrupt": [4,4,3,0,null,null,49152,49152,0,0,0,0,0,true,0,"payload_mismatch"],
+    "rebound": [4,4,4,0,null,null,49152,49152,0,0,0,0,0,true,0,"registration_changed"]
+  },
+  "changes": {
+    "corrupt": {"node":4,"block_no":2,"byte_offset":0,"toggle":1},
+    "rebound": {"node":4,"block_no":2,"original_registration":2,"current_registration":3}
+  }
+}

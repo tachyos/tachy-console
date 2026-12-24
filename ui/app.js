@@ -1,121 +1,390 @@
-const $ = (selector) => document.querySelector(selector);
-const $$ = (selector) => [...document.querySelectorAll(selector)];
-const draft = $('#draft');
-const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const json = async (url, options) => { const response = await fetch(url, options); const body = await response.json(); if (!response.ok || body.ok === false) throw new Error(body.error || `请求失败 ${response.status}`); return body; };
-const toast = (text, kind = 'info') => { const node = $('#toast'); node.textContent = text; node.className = `toast show ${kind}`; window.setTimeout(() => node.className = 'toast', 3300); };
-const pill = (state) => { const tone = /ready|healthy|verified|accepted|enforced|candidate|available/.test(String(state)) ? 'success' : /blocked|unknown|draft|planned|awaiting|pending|unavailable|external|degraded/.test(String(state)) ? 'warning' : 'neutral'; return `<span class="pill ${tone}">${esc(state)}</span>`; };
-const fmt = (value) => value == null ? '—' : value;
-function valueDraft() { try { return JSON.parse(draft.value); } catch (_) { throw new Error('JSON 格式错误'); } }
-function validateDraft() {
+import { $, $$, S, checkSession, journalKey, ReadingWindow, probeSummary, readingText, api, esc, action, close, clock, empty, go, href, icon, inScope,
+  link, panel, platform, pref, rows, save, scopeNames, toast, unavailable } from './common.js';
+import * as cluster from './cluster.js';
+import * as tasks from './tasks.js';
+import * as analysis from './analysis.js';
+import * as local from './local.js';
+import * as operations from './operations.js';
+import * as histories from './history.js';
+import * as factory from './factory.js';
+import * as release from './release.js';
+import * as token from './token.js';
+
+const modules = [cluster, tasks, analysis, local, operations, histories, factory, release, token];
+const views = Object.assign({}, ...modules.map(m => m.views));
+const localPages = new Set(['monitor','studio','templates','models']);
+const isLocalPage = () => localPages.has(S.page) || release.hasLocalPlan();
+const shared = new Set(['overview','runs','factories','analytics','tenants','settings']);
+const pages = new Map();
+const allowed = page => platform() || shared.has(page);
+let autoTimer;
+// A project switch clears all display data. Keep only the cutoff for old
+// platform confirmations in this tab, including across a full page reload.
+let cutoff=0;
+function readingWindow(scope) {
+  if (scope!=='platform') return new ReadingWindow(scope);
   try {
-    const value = valueDraft();
-    const required = ['draft_id','tenant_id','author','instruction_refs','data_spec_refs','model_artifact_ref','target_nodes','requested_profile','policy_revision','idempotency_key','expires_at_ms'];
-    const missing = required.filter((key) => !(key in value));
-    if (missing.length) throw new Error(`缺少字段 ${missing.join(', ')}`);
-    const unknown = Object.keys(value).filter((key) => !required.includes(key));
-    if (unknown.length) throw new Error(`未知字段 ${unknown.join(', ')}`);
-    if (!value.instruction_refs.length || !value.data_spec_refs.length || !value.target_nodes.length) throw new Error('说明、数据规范和目标节点不能为空');
-    if (!Number.isInteger(value.expires_at_ms) || value.expires_at_ms <= Date.now()) throw new Error('expires_at_ms 必须晚于当前时间');
-    $('#validation').textContent = '校验通过 · 等待人工审批'; $('#validation').className = 'message ok';
-    $('#nodes').textContent = value.target_nodes.join(' · '); $('#policy').textContent = value.policy_revision; $('#author').textContent = value.author;
-    return value;
-  } catch (error) { $('#validation').textContent = error.message; $('#validation').className = 'message bad'; return null; }
-}
-function showPage(page) {
-  const available = ['overview','monitor','nodes','gpus','models','deployments','factories','runs','data-layer','audit','studio'];
-  const target = available.includes(page) ? page : 'generic';
-  $$('.page').forEach((node) => node.classList.toggle('active', node.id === `${target}-page`));
-  $$('.side-link').forEach((node) => node.classList.toggle('active', node.dataset.page === page));
-  if (target === 'generic') { $('#generic-title').textContent = page === 'scheduling' ? '调度分析' : page === 'analytics' ? '用量分析' : page === 'storage' ? '存储与网络' : page === 'templates' ? '推理模板' : page === 'approvals' ? '审批与提议' : '设置'; $('#generic-copy').textContent = '该页面的对象模型已纳入 Console 设计，真实数据源和安全命令接口正在开发。'; }
-  $('#sidebar').classList.remove('open'); window.scrollTo({top:0, behavior:'smooth'});
-}
-const signal = value => Number.isFinite(value) && value >= 0 ? value : '—';
-function renderOverview(m, auditData, overviewData) {
-  const fleet = overviewData?.nodes ?? [];
-  const onlineNodes = fleet.filter((n) => n.state === 'ready').length;
-  const registeredNodes = fleet.filter((n) => n.state === 'registered').length;
-  const pendingNodes = fleet.filter((n) => !['ready', 'registered'].includes(n.state)).length;
-  const computeText = [`${onlineNodes} 在线`, registeredNodes ? `${registeredNodes} 已注册` : '', pendingNodes ? `${pendingNodes} 待接入` : ''].filter(Boolean).join(' · ');
-  const computeTone = pendingNodes ? 'degraded' : 'healthy';
-  const sparkNode = fleet.find((n) => n.node_id === 'spark');
-  const sparkRegistered = sparkNode?.state === 'registered';
-  const gpuText = sparkRegistered ? `M6 sampled · Spark ${String(sparkNode.device).split('/').pop().trim()}` : 'M6 sampled · Spark unknown';
-  $('#overview-metrics').innerHTML = `<div class="metric"><span>节点</span><strong>${onlineNodes + registeredNodes}<small> / ${fleet.length || 2} 已接入</small></strong><em>Fleet health</em></div><div class="metric"><span>部署</span><strong>1<small> 运行中</small></strong><em>Deployment state</em></div><div class="metric"><span>Goodput</span><strong>${signal(m.signals?.goodput_tokens_per_second)}<small> tokens / sec</small></strong><em>同一运行窗口</em></div><div class="metric"><span>未决风险</span><strong>2<small> 需要关注</small></strong><em>Conservative gate</em></div>`;
-  $('#platform-status').innerHTML = [['compute','计算节点',computeText,computeTone],['gpu','GPU / 统一内存',gpuText,sparkRegistered ? 'healthy' : 'degraded'],['deploy','模型部署','1 active · 1 draft','healthy'],['agent','Agent Session','0 active · 1 proposal','pending']].map((x) => `<div class="status-row"><span class="status-symbol ${x[0]}">${x[0] === 'compute' ? '⌂' : x[0] === 'gpu' ? '▣' : x[0] === 'deploy' ? '△' : '◇'}</span><div><strong>${x[1]}</strong><small>${x[2]}</small></div>${pill(x[3])}</div>`).join('');
-  $('#throughput-value').textContent = signal(m.signals?.goodput_tokens_per_second); $('#ttft-value').textContent = `${signal(m.signals?.ttft_p95_ms)} ms`; $('#tpot-value').textContent = `${signal(m.signals?.tpot_p95_ms)} ms`;
-  const attention = $('#spark-attention');
-  if (attention) attention.innerHTML = sparkRegistered ? '<span class="warning-dot"></span>Spark 节点已注册，等待心跳与占用观测 <b>→</b>' : '<span class="warning-dot"></span>Spark 节点尚未连接 NodeAgent <b>→</b>';
-  const attachedCount = $('#attached-node-count');
-  const attachedNote = $('#attached-node-note');
-  if (attachedCount) attachedCount.textContent = String(onlineNodes + registeredNodes);
-  if (attachedNote) attachedNote.textContent = registeredNodes ? `${onlineNodes} 在线 · ${registeredNodes} 已注册` : `${fleet.length || 2} 个登记节点`;
-  $('#recent-activity').innerHTML = auditData.events.slice(0, 4).map((e) => `<div class="activity-row"><span class="activity-dot ${e.result.includes('blocked') ? 'warning' : 'ok'}"></span><div><strong>${esc(e.type)}</strong><small>${esc(e.subject)} · ${esc(e.actor)}</small></div><time>${esc(e.time)}</time></div>`).join('');
-}
-function renderMonitor(data) {
-  const s = data.signals ?? {};
-  $('#monitor-signals').innerHTML = [['Goodput',`${signal(s.goodput_tokens_per_second)} tok/s`,'样例',''],['TTFT p95',`${signal(s.ttft_p95_ms)} ms`,'同轨迹',''],['TPOT p95',`${signal(s.tpot_p95_ms)} ms`,'同轨迹',''],['读模型延迟',`${signal(s.read_model_lag_ms)} ms`,'样例',''],['错误率',`${signal(s.error_rate)}%`,'样例','']].map((x) => `<div class="metric"><span>${x[0]}</span><strong>${x[1]}</strong><em class="${x[3]}">${x[2]}</em></div>`).join('');
-  $('#monitor-chart').innerHTML = data.series.map((v, i) => `<span style="height:${Math.max(12, v * 2)}px" title="${v} tok/s"></span>`).join('');
-  $('#memory-list').innerHTML = data.node_memory.map((x) => `<div class="memory-row"><div class="memory-head"><strong>${esc(x.node)}</strong>${pill(x.health)}</div><small>${esc(x.device)} · ${esc(x.used)} / ${esc(x.capacity)}</small><div class="memory-bar"><i style="width:${x.used_percent ?? 3}%"></i></div></div>`).join('');
-  renderServiceTable(data.services);
-}
-function renderServiceTable(services) { $('#services-table').innerHTML = services.map((x) => `<tr><td><strong>${esc(x.name)}</strong></td><td>${esc(x.factory)}</td><td>${pill(x.state)}</td><td>${esc(x.replicas)}</td><td>${esc(x.ttft)}</td><td>${esc(x.throughput)}</td><td>${esc(x.node)}</td></tr>`).join(''); }
-function renderNodes(data) {
-  const nodeKind = (n) => n.state === 'ready' ? 'Agent / local' : n.state === 'registered' ? 'Node-initiated enrollment' : 'External registration';
-  const nodeStatus = (n) => n.state === 'ready' ? pill('ready') : n.state === 'registered' ? pill('registered') : pill('awaiting');
-  $('#nodes-table').innerHTML = data.nodes.map((n) => `<tr data-row="${esc(n.node_id)}"><td><div class="object-cell"><span class="object-icon">${n.device.includes('NVIDIA') ? 'N' : 'M'}</span><div><strong>${esc(n.display_name)}</strong><small>${esc(n.node_id)} · ${esc(n.site)}</small></div></div></td><td>${nodeKind(n)}</td><td><strong>${esc(n.device)}</strong><small>${esc(n.provider)}</small><br><small>${esc(n.observed_at)}</small></td><td>${pill(n.occupancy.includes('未知') ? 'unknown-occupancy' : n.state)}</td><td>${nodeStatus(n)}</td><td><code>${esc(n.epoch)}</code></td><td><button class="table-action" data-node-action="reprobe" data-node="${esc(n.node_id)}">重探测</button><button class="table-action" data-node-action="maintain" data-node="${esc(n.node_id)}">更多⌄</button></td></tr>`).join('');
-}
-function renderResources(data) { $('#gpu-summary').innerHTML = `<div class="metric"><span>物理设备</span><strong>${data.devices.length}</strong><em>1 sampled · 1 unknown</em></div><div class="metric"><span>可调度</span><strong>1<small> 个候选</small></strong><em>硬门优先</em></div><div class="metric"><span>已分配</span><strong>0<small> 个 Lease</small></strong><em>Preview only</em></div><div class="metric"><span>未知占用</span><strong>1</strong><em>禁止新激活</em></div>`; $('#gpu-table').innerHTML = data.devices.map((x) => `<tr><td><div class="object-cell"><span class="object-icon">▣</span><div><strong>${esc(x.model)}</strong><small>${esc(x.id)}</small></div></div></td><td>${esc(x.node)}</td><td>${esc(x.kind)}</td><td>${esc(x.allocation)}</td><td>${esc(x.memory)}</td><td>${esc(x.utilization)}</td><td>${pill(x.status)}</td></tr>`).join(''); }
-function renderCatalog(data) { $('#models-grid').innerHTML = data.models.map((x, i) => `<article class="model-card"><div class="model-card-head"><span class="model-logo">${i ? 'A' : 'Q'}</span>${pill(x.state)}</div><h2>${esc(x.name)}</h2><p>${esc(x.id)}</p><div class="model-meta"><span>目标设备</span><strong>${esc(x.targets.join(' / '))}</strong></div><div class="model-meta"><span>摘要</span><code>${esc(x.digest)}</code></div><div class="model-actions"><button>查看详情</button><button class="primary" data-page="studio">创建计划</button></div></article>`).join(''); }
-function renderProfiles(data) { $('#profiles-cards').innerHTML = data.profiles.map((x) => `<article class="profile-card"><div class="profile-top"><span class="profile-icon">⌁</span>${pill(x.state)}</div><h2>${esc(x.id)}</h2><p>${esc(x.revision)} · ${esc(x.provider)}</p><div class="profile-facts"><span>节点<strong>${esc(x.node)}</strong></span><span>类型<strong>Inference</strong></span><span>版本<strong>不可变</strong></span></div><button class="full-button ${x.state.includes('awaiting') ? 'disabled-action' : ''}">${x.state.includes('awaiting') ? (x.state === 'awaiting-heartbeat' ? '已注册 · 等待心跳' : '等待 NodeAgent') : '查看 Profile 证据'}</button></article>`).join(''); }
-function renderFactories(data) { $('#factories-grid').innerHTML = data.factories.map((x) => `<article class="factory-card"><div class="factory-card-top"><span class="factory-type">${esc(x.type)}</span>${pill(x.state)}</div><h2>${esc(x.name)}</h2><p>${esc(x.id)}</p><div class="factory-stats"><div><strong>${x.services}</strong><span>服务</span></div><div><strong>${x.runs}</strong><span>运行</span></div><div><strong>${esc(x.goodput)}</strong><span>Goodput</span></div></div><div class="factory-foot"><span>SLO</span><strong>${esc(x.slo)}</strong><small>${esc(x.node_scope)}</small></div></article>`).join(''); }
-function renderRuns(data) { $('#runs-grid').innerHTML = data.runs.map((x) => `<article class="run-card"><div class="run-card-head"><span class="run-status">${x.state === 'verified' ? '✓' : '○'}</span>${pill(x.state)}</div><h2>${esc(x.id)}</h2><p>${esc(x.factory)} · ${esc(x.node)}</p><div class="run-line"><span>Warp Profile</span><strong>${esc(x.profile)}</strong></div><div class="run-line"><span>Run Epoch</span><code>${esc(x.epoch)}</code></div><div class="run-line"><span>性能</span><strong>${esc(x.latency)}</strong></div></article>`).join(''); }
-function renderData(data) { const s = data.summary; $('#data-summary').innerHTML = [['DataDemand',s.demands,'业务需求'],['LogicalPlan',s.plans,'逻辑访问计划'],['PlanBundle',s.bundles,'签名计划包'],['TransferRequest',s.transfers,'传输请求'],['Completion',s.completions,'权威完成事实'],['承诺',s.commitments,'可选性能信号']].map((x) => `<div class="metric"><span>${x[0]}</span><strong>${x[1]}</strong><em>${x[2]}</em></div>`).join(''); $('#data-flow').innerHTML = data.flow.map((x, i) => `<div class="data-flow-node"><span class="flow-number">${i + 1}</span><strong>${esc(x.label)}</strong><small>${esc(x.description)}</small><b>${esc(x.count)}</b></div>${i < data.flow.length - 1 ? '<div class="data-flow-arrow">→</div>' : ''}`).join(''); $('#demand-table').innerHTML = data.demands.map((x) => `<tr><td><code>${esc(x.id)}</code></td><td>${esc(x.tenant)}</td><td>${esc(x.layout)}</td><td><code>${esc(x.environment_epoch)}</code></td><td>${pill(x.commitment)}</td><td>${pill(x.state)}</td></tr>`).join(''); $('#completion-table').innerHTML = data.completions.map((x) => `<tr><td><code>${esc(x.id)}</code></td><td><code>${esc(x.demand_id)}</code></td><td>${esc(x.latency_ms)} ms</td><td>${esc(x.bytes)}</td><td>${pill(x.fencing)}</td><td>${pill(x.correctness)}</td></tr>`).join(''); $('#storage-adapters').innerHTML = data.stores.map((x) => `<article class="storage-card"><div class="storage-card-head"><span class="storage-mark">◫</span>${pill(x.state)}</div><h3>${esc(x.name)}</h3><p>${esc(x.class)}</p><dl><div><dt>角色</dt><dd>${esc(x.role)}</dd></div><div><dt>层级</dt><dd>${esc(x.tier)}</dd></div><div><dt>协议</dt><dd>${esc(x.protocol)}</dd></div><div><dt>权威</dt><dd>${esc(x.authority)}</dd></div></dl></article>`).join(''); $('#adapter-contract-list').innerHTML = `<div class="contract-group"><span class="contract-group-title">必须提供</span>${data.adapter_contract.required.map((x) => `<div class="contract-row"><span class="contract-check">✓</span><code>${esc(x)}</code></div>`).join('')}</div><div class="contract-group forbidden"><span class="contract-group-title">禁止泄漏或越权</span>${data.adapter_contract.forbidden.map((x) => `<div class="contract-row"><span class="contract-check">×</span><code>${esc(x)}</code></div>`).join('')}</div>`; }
-function renderAudit(data) { $('#policy-cards').innerHTML = data.policies.map((x) => `<div class="policy-card"><span class="policy-check">${x.state === 'enforced' ? '✓' : '!'}</span><div><strong>${esc(x.name)}</strong><small>${esc(x.revision)}</small></div>${pill(x.state)}</div>`).join(''); $('#audit-table').innerHTML = data.events.map((x) => `<tr><td>${esc(x.time)}</td><td><strong>${esc(x.type)}</strong></td><td>${esc(x.subject)}</td><td>${pill(x.result)}</td><td>${esc(x.actor)}</td><td><code>${esc(x.trace)}</code></td></tr>`).join(''); }
-function tenancyEntry(overview) {
-  const link = $('#tenancy-entry');
-  const control = overview?.checks?.console;
-  const enabled = ['127.0.0.1', 'localhost'].includes(location.hostname)
-    && control?.ok === true && control.service === 'tachy-console'
-    && control.tenant_preview === true && control.port === 7311;
-  link.hidden = !enabled;
-  // No caller-supplied destination, identity, query or session data.
-  if (enabled) link.href = 'http://127.0.0.1:7311/tenancy';
-  else link.removeAttribute('href');
+    const time=Number(sessionStorage.getItem(journalKey('invalidated-through')));
+    if (Number.isSafeInteger(time) && time>cutoff) cutoff=time;
+  } catch { cutoff=Math.max(Date.now(),cutoff); }
+  return new ReadingWindow(scope,cutoff,time=>{
+    cutoff=time;
+    try { sessionStorage.setItem(journalKey('invalidated-through'),String(time)); } catch { /* tab memory only */ }
+  });
 }
 
-let dashboardRequest = 0;
-async function loadDashboard() {
-  const request = ++dashboardRequest;
-  tenancyEntry(null);
-  try {
-    const [o, m, r, a, res, cat, fac, dl] = await Promise.all([
-      json('/api/overview'), json('/api/monitor'), json('/api/runs'), json('/api/audit'),
-      json('/api/resources'), json('/api/catalog'), json('/api/factories'), json('/api/data-layer')
-    ]);
-    if (request !== dashboardRequest) return;
-    tenancyEntry(o);
-    renderOverview(m, a, o); renderMonitor(m); renderNodes(o); renderResources(res);
-    renderCatalog(cat); renderProfiles(cat); renderFactories(fac); renderRuns(r); renderData(dl); renderAudit(a);
-  } catch (error) {
-    if (request === dashboardRequest) toast('读模型加载失败，' + error.message, 'bad');
+for (const item of $$('[data-page]')) {
+  pages.set(item.dataset.page, item.textContent);
+  item.insertAdjacentHTML('afterbegin', icon(item.dataset.page));
+}
+$('.sidebar-help').insertAdjacentHTML('afterbegin', icon('guide'));
+$('#search').innerHTML = icon('search') + '<span>搜索任务、节点</span><kbd>⌘ K</kbd>';
+$('#mobile-menu').innerHTML = icon('menu',21);
+$('#refresh').innerHTML = icon('refresh',18);
+$('#command-center').innerHTML = icon('approvals',18);
+$('#ai-assistant').innerHTML = icon('spark') + '<span>AI 助手</span>';
+document.body.dataset.density = pref('density','standard') === 'compact' ? 'compact' : 'standard';
+
+function drawer(visible) {
+  $('#sidebar').classList.toggle('open',visible);
+  $('#shade').hidden = !visible;
+  $('#mobile-menu').setAttribute('aria-expanded',String(visible));
+  if (visible) $('#navigation a:not([hidden])')?.focus();
+}
+
+function tenancyEntry() {
+  const control = S.local?.checks?.console;
+  const entry = $('#tenancy-entry');
+  const enabled = platform() && probeSummary(S.local).rows[0].state==='ready'
+    && ['127.0.0.1','localhost'].includes(location.hostname)
+    && control?.ok === true && control.service === 'tachy-console'
+    && control.mode === 'demo' && control.tenant_preview === true && control.port === 7311;
+  entry.hidden = !enabled;
+  if (enabled) entry.href = 'http://127.0.0.1:7311/tenancy';
+  else entry.removeAttribute('href');
+}
+
+function updateHeader() {
+  const mixed = S.page==='models' && !!S.lab;
+  const real = isLocalPage() && !mixed;
+  const timestamp = real ? S.local?.as_of : S.lab?.projected_at_ms;
+  const code = real ? probeSummary(S.local).code : S.readings.status();
+  const stale = code!=='current' && code!=='waiting';
+  const state = stale ? readingText[code] : timestamp ? clock(timestamp) : '读取中';
+  const title = mixed ? '本机仓库' : real ? '本机服务' : '集群演练';
+  const tag = mixed ? '制品演练' : real ? '只读探测' : '合成数据';
+  $('#environment').innerHTML = `<strong>${icon(real?'monitor':'deployments',18)}${title}</strong>
+    <span class="source ${real ? 'real' : ''}">${tag}</span>
+    <span class="freshness ${stale?'stale':''}">${state}</span>`;
+  $('#environment').setAttribute('aria-label',`查看来源与时效，${title}，${tag}，${state}`);
+  $('#environment').classList.toggle('source-alert',stale);
+  histories.syncReadStatus(real);
+  token.sync();
+  $('#command-center').hidden = !platform();
+  $('#ai-assistant').hidden = !platform();
+  $('#command-center').classList.toggle('has-pending', S.proposals.some(p => p.expires_at_ms > Date.now()));
+  $('#scope').value = S.scope;
+  $('#refresh').classList.toggle('spinning',S.loading);
+  for (const a of $$('[data-page]')) {
+    a.hidden = !allowed(a.dataset.page);
+    if (a.dataset.page === S.page) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  }
+  for (const section of $$('#navigation > div')) section.hidden = !section.querySelector('a:not([hidden])');
+  tenancyEntry();
+  const probe = probeSummary(S.local).code;
+  if (document.body.dataset.probeStatus!==probe) {
+    document.body.dataset.probeStatus=probe;
+    if (probe!=='current') local.expireProbes();
   }
 }
-window.addEventListener('pageshow', event => { if (event.persisted) loadDashboard(); });
-document.addEventListener('click', (event) => { const pageButton = event.target.closest('[data-page]'); if (pageButton) showPage(pageButton.dataset.page); });
-$$('.side-link[data-page]').forEach((button) => button.addEventListener('click', () => showPage(button.dataset.page)));
-$('#refresh').addEventListener('click', () => { loadDashboard(); toast('读模型已刷新'); });
-$('#mobile-menu').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
-$('#ai-assistant').addEventListener('click', () => $('#assistant-drawer').classList.add('open'));
-$('#close-assistant').addEventListener('click', () => $('#assistant-drawer').classList.remove('open'));
-$('#command-center').addEventListener('click', () => { showPage('approvals'); toast('命令中心当前为只读审阅入口'); });
-$('#format').addEventListener('click', () => { try { draft.value = JSON.stringify(valueDraft(), null, 2); } catch (_) { validateDraft(); } });
-$('#validate').addEventListener('click', validateDraft);
-$('#placement').addEventListener('click', async () => { const result = $('#placement-result'); const value = validateDraft(); if (!value) return; result.classList.remove('hidden'); result.textContent = '正在计算只读 Placement Preview…'; try { const body = await json('/api/placement/preview', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({draft:value})}); result.innerHTML = `<strong>${body.decision === 'candidate' ? '候选节点可用于预览' : '激活被安全阻断'}</strong><span>${esc(body.reason)}</span><small>环境纪元 ${esc(body.environment_epoch)} · 估算 ${esc(body.resource.memory_estimate_mb)} MB · reservation=${esc(body.resource.reservation)}</small>`; result.className = `preview-result ${body.decision === 'candidate' ? 'candidate' : 'blocked'}`; } catch (error) { result.textContent = error.message; result.className = 'preview-result blocked'; } });
-$('#generate').addEventListener('click', async () => { const value = validateDraft(); if (!value) return; try { const body = await json('/api/generate', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({draft:value, prompt:'请用两句话说明本次演示中 Console、Loom、TachyInfer 和 Warp 的职责。'})}); $('#assistant-content').innerHTML = `<div class="model-answer">${esc(body.response)}</div><small>审计：${esc(body.audit.audit_id)} · ${esc(body.audit.execution_scope)}</small>`; $('#assistant-drawer').classList.add('open'); } catch (error) { toast(error.message, 'bad'); } });
-$('#model-pull-preview').addEventListener('click', async () => { const result = $('#model-pull-result'); const payload = {source_id: $('#model-source').value, repo_id: $('#model-repo').value.trim(), revision: $('#model-revision').value.trim(), target_nodes: [$('#model-target').value]}; result.classList.remove('hidden'); result.textContent = '正在生成受控拉取计划…'; try { const body = await json('/api/model-pulls/preview', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)}); result.innerHTML = `<strong>计划已生成，当前没有下载或激活动作</strong><span>${esc(body.request.source_id)} · ${esc(body.request.repo_id)} · ${esc(body.request.revision)} → ${esc(body.request.target_nodes.join(', '))}</span><small>${body.steps.map((step) => `✓ ${esc(step)}`).join('　')}</small>`; result.className = 'preview-result candidate'; } catch (error) { result.textContent = error.message; result.className = 'preview-result blocked'; } });
-$('#service-filter').addEventListener('input', (event) => { const query = event.target.value.toLowerCase(); $$('#services-table tr').forEach((row) => row.hidden = !row.textContent.toLowerCase().includes(query)); });
-$('#node-filter').addEventListener('input', (event) => { const query = event.target.value.toLowerCase(); $$('#nodes-table tr').forEach((row) => row.hidden = !row.textContent.toLowerCase().includes(query)); });
-$('#nodes-table').addEventListener('click', (event) => { const action = event.target.closest('[data-node-action]'); if (!action) return; toast(`${action.dataset.node} 的操作需要 NodeAgent、权限、幂等键和审计链，当前未产生副作用`, 'warn'); });
-document.addEventListener('keydown', (event) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'i') { event.preventDefault(); $('#assistant-drawer').classList.toggle('open'); } });
-validateDraft(); loadDashboard();
+
+function render() {
+  updateHeader();
+  document.title = `${pages.get(S.page) || '集群概览'} · 演示模式 · Tachy Console`;
+  const localPage = isLocalPage();
+  const view = views[S.page];
+  if (!view || !allowed(S.page)) {
+    $('#main').innerHTML = empty('该页面不在当前视角内','请从导航选择可见的页面。',link('返回概览','overview'));
+  } else if (!S.lab && !localPage && !['settings','deployments'].includes(S.page)) {
+    $('#main').innerHTML = S.loading ? '<p class="muted">正在读取演练快照…</p>' :
+      unavailable() + (S.page==='approvals'?operations.withdrawals():'') + operations.lookup();
+  } else {
+    $('#main').innerHTML = view();
+  }
+  S.syncReadStatus();
+  if (!$('#overview-metrics') && S.page === 'overview') {
+    $('#main').firstElementChild?.setAttribute('id','overview-metrics');
+  }
+}
+
+async function readLocal() {
+  const paths = ['overview','catalog','preflight','data-layer','resources'];
+  return Promise.all(paths.map(key => api('/api/' + key).catch(() => null)));
+}
+
+async function loadDashboard(showNotice = false, silent = false) {
+  const seq = ++S.sequence;
+  const scope = S.scope;
+  const interval = pref('interval','0');
+  S.loading = true;
+  updateHeader();
+  const requests = [
+    api('/api/lab/snapshot?scope=' + encodeURIComponent(scope)).catch(e=>e.code==='invalid_envelope'?{}:null),
+    platform() ? readLocal() : [],
+    platform() ? api('/api/lab/proposals?scope=platform').catch(() => null) : null
+  ];
+  const [lab, live, pending] = await Promise.all(requests);
+  if (seq !== S.sequence || scope !== S.scope) return;
+  S.loading = false;
+  // Editing can start while the network request is in flight.
+  if (silent && (pauseAutoRead() || interval!==pref('interval','0'))) {
+    updateHeader();
+    return;
+  }
+  const complete = lab && Array.isArray(lab.runs) && Array.isArray(lab.events) &&
+    release.validRelease(lab) && (platform() ? Array.isArray(lab.nodes) && Array.isArray(lab.groups)
+      : !('nodes' in lab || 'groups' in lab || 'layout' in lab) &&
+        lab.runs.every(r => r && r.tenant === (scope === 'beta' ? 'beta' : 'alpha') &&
+          (!scope.startsWith('alpha-') || r.project === scope) && r.group === undefined));
+  const previousStatus = S.readings.status();
+  const code = S.readings.read((complete || lab===null) ? lab : {},showNotice);
+  const valid = code==='current';
+  const changed = previousStatus!=='current' || S.lab?.revision!==lab?.revision ||
+    S.lab?.package?.intact!==lab?.package?.intact;
+  S.lab = valid ? lab : null;
+  S.loadError = valid ? '' : histories.readExplanation(code);
+  [S.local,S.catalog,S.checks,S.data,S.resources] = live;
+  if (S.local && (!Array.isArray(S.local.nodes) || !Array.isArray(S.local.services) ||
+      !S.local.services.every(s=>s && typeof s.id==='string' && Number.isInteger(s.port)) ||
+      !S.local.checks || S.local.scope!=='localhost-read-model')) S.local=null;
+  const listOK = platform() && Number.isSafeInteger(pending?.revision) && pending.revision>0 &&
+    Array.isArray(pending.proposals) && pending.proposals.length<=20 &&
+    pending.proposals.every(p=>p?.revision===pending.revision && typeof p.id==='string' &&
+      /^[a-f0-9]{32}$/.test(p.id) && Number.isSafeInteger(p.issued_at_ms) &&
+      Number.isSafeInteger(p.expires_at_ms) && p.expires_at_ms>p.issued_at_ms);
+  S.proposalsAvailable = valid && listOK && pending.revision===lab.revision;
+  S.proposals = S.proposalsAvailable || (code==='unavailable' && listOK) ? pending.proposals : [];
+  S.lastRead = Date.now();
+  // Local service health, catalog and audit have their own clocks. An
+  // unchanged simulation revision is not a freshness signal for them.
+  const localFacts = platform() && (isLocalPage() || ['overview','gpus','audit'].includes(S.page));
+  if (!silent || !valid || changed || localFacts || ['approvals','settings'].includes(S.page)) render();
+  else updateHeader();
+  if (showNotice) {
+    const success = isLocalPage() && S.page!=='models' ? probeSummary(S.local).code==='current' : valid;
+    toast(success ? '已读取当前快照' : '读取失败，请检查数据来源。', !success);
+  }
+}
+
+function route() {
+  const parts = location.hash.slice(1).split('?');
+  const previous=S.page;
+  const page = parts[0] === 'main' || !parts[0] ? 'overview' : parts[0];
+  if (previous==='token') token.leave(page,new URLSearchParams(parts[1]));
+  if (S.page === 'runs' && page !== 'runs') tasks.clear();
+  S.page = page;
+  S.query = new URLSearchParams(parts[1]);
+  S.version++;
+  drawer(false);
+  close();
+  render();
+  const returning=previous==='token' && S.tokenOrigin?.hash===location.hash && S.tokenOrigin;
+  const resume=returning || (page==='factories' && previous==='runs' && S.factoryOrigin);
+  window.scrollTo(0,resume?resume.y:0);
+  const anchor=resume && $$('#main a').find(a=>a.hash===resume.link);
+  (anchor || $('#main')).focus({preventScroll:true});
+  if (page!=='token') S.tokenOrigin=null;
+  if (page!=='runs' && S.tokenOrigin?.page!=='runs' && !resume) S.factoryOrigin=null;
+}
+
+function switchScope(scope, persist = true) {
+  if (!['platform','alpha','alpha-one','alpha-two','beta'].includes(scope)) scope = 'alpha-one';
+  ++S.sequence;
+  ++S.version;
+  close();
+  toast('');
+  if (persist) save('scope',scope);
+  S.scope = scope;
+  S.readings.status();
+  S.readings = readingWindow(scope);
+  S.lab = S.local = S.catalog = S.data = S.resources = S.checks = S.receipt = S.trial = null;
+  S.proposals = [];
+  S.proposalsAvailable = false;
+  S.loadError = '';
+  S.view = 'token';
+  S.factoryOrigin=null;
+  S.tokenOrigin=null;
+  token.clear();
+  local.clear();
+  cluster.clear();
+  tasks.clear();
+  S.loading = true;
+  history.replaceState(null,'',href('overview'));
+  route();
+  return loadDashboard();
+}
+
+function searchRows(term = '') {
+  const needle = term.trim().toLowerCase();
+  const links = [...pages].filter(([key]) => allowed(key)).map(([key,label])=> [key,label,key]);
+  const hits = links.filter(([,label,key]) => (label + ' ' + key).toLowerCase().includes(needle))
+    .map(([page,label]) => link(label,page,{},'result','next'));
+  const nodes = (S.lab?.nodes || []).filter(n => ('n'+n.node+' 节点').includes(needle))
+    .map(n => action('节点 N' + n.node,'node','N'+n.node,'result','nodes'));
+  const runs = rows().filter(r => [r.id, r.title, r.kind,scopeNames[r.project]].join(' ').toLowerCase().includes(needle))
+    .map(r => link(r.id+'  ·  '+r.title+'  /  '+scopeNames[r.project],'runs',{id:r.id},'result','next'));
+  const results = needle ? [...nodes,...runs,...hits] : [...runs.slice(0,3),...hits];
+  $('#results').innerHTML = results.length ? results.slice(0,12).join('') : empty('当前范围内无匹配对象');
+}
+function search() {
+  panel('搜索当前视角', '<input id="global-query" type="search" autocomplete="off" aria-label="关键词" placeholder="输入 R001、N1 或页面名称"><div id="results"></div>', 'search-panel', '#global-query');
+  searchRows();
+}
+function pauseAutoRead() {
+  return document.hidden || $('#panel').open || document.activeElement.matches('input,select,textarea') ||
+    ['studio','models','scheduling','data-layer','settings'].includes(S.page);
+}
+function schedule() {
+  clearInterval(autoTimer);
+  const interval = Number(pref('interval','0'));
+  if (![15,30,60].includes(interval)) return;
+  autoTimer = setInterval(() => {
+    if (S.loading || pauseAutoRead()) return;
+    loadDashboard(false,true);
+  },interval*1000);
+}
+function handleError(e, version) {
+  if (!inScope(version)) return;
+  if ($('#panel').open) {
+    const box = $('.panel-error') || document.createElement('p');
+    box.className = 'panel-error';
+    box.setAttribute('role','alert');
+    box.textContent = e.message;
+    $('.panel-body').append(box);
+    box.scrollIntoView({block:'nearest'});
+  } else toast(e.message,true);
+}
+
+S.syncReadStatus = () => histories.syncReadStatus(isLocalPage() && S.page!=='models');
+S.refresh = loadDashboard;
+S.render = render;
+S.switch = switchScope;
+S.schedule = schedule;
+window.loadDashboard = loadDashboard;
+document.addEventListener('click',async event => {
+  const button = event.target.closest('button');
+  const a = event.target.closest('a');
+  if (platform() && a?.closest('main') && a.hash.split('?')[0]==='#token' &&
+      ['factories','analytics','runs','models','deployments','overview','nodes','scheduling'].includes(S.page) &&
+      !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    S.tokenOrigin={y:window.scrollY,link:a.hash,page:S.page,hash:location.hash};
+  }
+  if (a && S.page==='factories' && a.hash.startsWith('#runs?') && a.hash.includes('origin=factories')) {
+    S.factoryOrigin={y:window.scrollY,link:a.hash,project:S.query.get('project')||'',kind:S.query.get('kind')==='agent'?'agent':'token'};
+  }
+  if (a?.classList.contains('skip')) {
+    event.preventDefault();
+    $('#main').focus();
+    return;
+  }
+  if (a && a.hash && a.hash === location.hash) { close(); drawer(false); }
+  if (!button || button.disabled) return;
+  const name = button.dataset.do;
+  const value = button.dataset.value;
+  const version = S.version;
+  try {
+    if (name === 'close') return close();
+    if (name === 'refresh' || button.id === 'refresh') return await loadDashboard(true);
+    if (button.id === 'mobile-menu') return drawer(true);
+    if (button.id === 'command-center') return go('approvals');
+    if (button.id === 'search') return search();
+    if (button.id === 'ai-assistant') return local.assistant();
+    if (!name) return;
+    for (const m of modules) {
+      if (Object.hasOwn(m.handlers, name)) {
+        const pending = m.handlers[name](value, button);
+        if (pending?.then) {
+          button.disabled = true;
+          try { await pending; } finally {
+            button.disabled = false;
+            if (S.readings.status()!=='current') S.syncReadStatus();
+          }
+        }
+        return;
+      }
+    }
+  } catch (e) { handleError(e,version); }
+});
+
+$('#scope').addEventListener('change',e=>switchScope(e.target.value));
+$('#shade').addEventListener('click',()=>drawer(false));
+$('#panel').addEventListener('cancel',e=>{ e.preventDefault(); close(); });
+$('#panel').addEventListener('click',e=>{
+  if (e.target !== $('#panel')) return;
+  const b = e.target.getBoundingClientRect();
+  if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) close();
+});
+document.addEventListener('input',e=>{
+  if (e.target.id === 'global-query') return searchRows(e.target.value);
+  for (const m of modules) m.input?.(e.target);
+});
+document.addEventListener('change',e=>{
+  for (const m of modules) m.change?.(e.target);
+});
+document.addEventListener('submit',e=>{
+  e.preventDefault();
+  const v = S.version;
+  for (const m of modules) if (m.submit) Promise.resolve(m.submit(e.target)).catch(error=>handleError(error,v));
+});
+document.addEventListener('keydown',e=>{
+  if (e.key === 'Escape' && $('#sidebar').classList.contains('open')) drawer(false);
+  if (e.key === 'Enter' && e.target.id === 'global-query') {
+    e.preventDefault();
+    $('#results .result')?.click();
+  }
+  if (!e.metaKey && !e.ctrlKey) return;
+  if (e.key.toLowerCase() === 'k') { e.preventDefault(); search(); }
+  if (e.key.toLowerCase() === 'i' && platform()) { e.preventDefault(); local.assistant(); }
+});
+window.addEventListener('storage',e=>{
+  if (e.key==='tachy.ui.interval' || e.key===null) {
+    schedule();
+    if ($('#interval')) $('#interval').value=pref('interval','0');
+  }
+  if (e.key === journalKey('scope') && S.scope !== e.newValue) switchScope(e.newValue,false);
+});
+window.addEventListener('hashchange',route);
+window.addEventListener('pageshow',e=>{
+  if (e.persisted) switchScope(pref('scope',S.scope), false);
+});
+window.addEventListener('pagehide',()=>{
+  S.readings.status();
+  token.clear();
+  ++S.version; ++S.sequence; close();
+  $('#main').replaceChildren();
+});
+document.addEventListener('visibilitychange',()=>{
+  if (document.hidden) return;
+  const saved = pref('scope',S.scope);
+  if (saved !== S.scope) switchScope(saved,false);
+  else updateHeader();
+});
+setInterval(()=>{
+  if (S.readings.status()!==document.body.dataset.readStatus ||
+      probeSummary(S.local).code!==document.body.dataset.probeStatus) updateHeader();
+},1000);
+setInterval(updateHeader, 10000);
+// A same-port restart can replace a demonstration with the management server
+// or another journal. Never carry a rendered workspace across a session.
+window.addEventListener('pageshow', checkSession);
+window.addEventListener('focus', checkSession);
+document.addEventListener('visibilitychange', checkSession);
+setInterval(checkSession, 5000);
+const initial = pref('scope','platform');
+S.scope = ['platform','alpha','alpha-one','alpha-two','beta'].includes(initial) ? initial : 'alpha-one';
+S.readings = readingWindow(S.scope);
+S.loading = true;
+route();
+loadDashboard();
+schedule();

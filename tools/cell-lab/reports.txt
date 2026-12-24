@@ -1,0 +1,34 @@
+cell-protocol / gravity-protocol 返回明细 v1（字段全集）
+共同外层平台演练沿用 token_reports.py。result 本身包括 schema、synthetic、source、
+resource_lease、execution_allowed（分别见协议）。全部命名对象，拒绝额外字段。
+演练数值非负整数，未知只用 null。以下各节为 result 的其余所有字段。
+
+gravity
+  inputs = token_gravity 的六个输入项，rows 数组六行，依次为 A 到 F。
+  每行 policy（大写字母）、group（G1 或 G2）、slot_ms、visible_ms（按节点的四时刻
+  数组）、start_ms、extra_ms、copy_kib、preload、reason、evaluated。
+  evaluated 是实际评估了准备时间的组数。A/C/D 为 1，B/E 为 2，F 在最短队列仍有
+  额外阻塞时才是 2，其余为 1。fresh=false 表示所有组提示同时过期，六路均只检查
+  最短队列组，evaluated=1，visible_ms 整项及 start_ms、extra_ms、copy_kib 为 null，
+  preload=false、reason=stale。G2 不失鲜时 visible_ms 为四个 0。G1 只有 D/E/F
+  使用 resident_ranks 个预先驻留分片，记 0，其余如主协议。只要全部驻留则 local，
+  否则 A、B 用 on_demand，其余无队列时 no_overlap，否则余量不够 protected，否则
+  overlap。preload 只在 overlap 为真。
+
+cell
+  case 为 token_cell 样例名。scope 为 cell-cases.json 的 scope 数组。
+  processes = {"spawned":4,"distinct":4,"reaped":4}。slot_ms=80。
+  totals 为 cell-cases.json 的 columns 作键，对应 expect 的数值为值的对象。
+  members 是四行，按 node=1..4，字段如下
+    node、prepared（均 true）、active（按最终已确认）、visible_ms（本代可见时刻，
+    未见或不接单 null）、copied_bytes、unread_bytes、readers、released（仅
+    lost_member 的第四个为 false）。每个实际复制的节点 12288 字节，cancelled
+    第四个 0，未开组四个均为 0。签出且核实读数的节点 readers=3，否则 0。
+  checks 是以下九个字段
+    committed（均 true）、first_open（首次就绪）、ready（最终就绪，清理前）、
+    held_at_cancel（仅 cancelled 为 true）、held_at_110（仅 late_reader 为 true）、
+    cleanup_ms（未开组 0，late_reader 130，其余 110）、free_with_beta（核销甲后，
+    未开组 0，否则 1）、egress_before_bytes（未开组 0，否则 49152）、
+    egress_after_bytes（均为 0）。
+  reference_output 是三个整数的数组，未启动时为空数组。
+以上仅是阶段运行和占用记录。无对外交付或可执行票据。

@@ -1,0 +1,17 @@
+{
+  "default": {"case":"normal","gap_ms":32,"lead_ms":80,"net_kib_ms":1,"held_kib":0,"root_kib":384,"price_fen_gib":12},
+  "cases": ["normal","gap","cancel","corrupt","rebound","late","cut"],
+  "probes": [
+    {"change":{"root_kib":47},"grants":[0,0]},
+    {"change":{"root_kib":48},"grants":[1,1]},
+    {"change":{"held_kib":97},"grants":[0,0]},
+    {"change":{"net_kib_ms":0},"grants":[0,0]},
+    {"change":{"lead_ms":16},"phase2":["rate","deadline"]},
+    {"change":{"lead_ms":17},"phase2":["rate","started"]},
+    {"change":{"gap_ms":48},"grants":[8,8]},
+    {"change":{"case":"late","held_kib":96},"phase2":["space","deadline"]},
+    {"change":{"case":"cut"},"starts":[0,0]},
+    {"change":{"price_fen_gib":null},"copy_nano":[null,null]},
+    {"change":{"price_fen_gib":0},"copy_nano":[0,0]}
+  ]
+}

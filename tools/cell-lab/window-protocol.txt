@@ -1,0 +1,57 @@
+Token 工厂 · 连续供数的速率与占用　2026-12-23
+冻结后独立开发。计算侧只在 tachy-exec、loom-orchestrator、tachy-console 改动。
+依据《数据引力》调度备忘录 §2.3 的共享出口算例。单次能隐藏等待，不足以证明持续供数。
+这一轮复用前一轮的 Loom 准入与本机 Exec 计划，单列提前供数的准入。演练不发真实
+读写，不启动成员，不产生可执行请求。原 gravity 和 cell 的输入、报告与判据保持不变。
+
+入口 #token?view=window，POST /api/lab/token/window，外层沿用平台演练。
+CLI 为 tachyctl --json lab window demo 或 lab window - 读一个完整 input。
+输入仅 {"token_window":{...}} 命名对象，七项必填，整数不接受浮点、负零或布尔。
+gap_ms 为 1 至 200，link_kib_ms 为 1 至 8，protect_kib_ms 为 0 至 link_kib_ms，
+held_kib 为 0 至 144，root_kib 为 0 至 384。cancel_first、fresh 均为布尔。
+默认和预先手算的反例在 window-cases.json。版本和字段不可隐式扩展。
+
+模型
+  同一根作业 T001 发出八笔相互独立的供数需求，阶段 1 至 8，时刻为 0 至 7 倍
+  gap_ms，每次给出 G1 和 G2 两个已核准的四成员组。每组可容纳 2 份准备，计算槽
+  均在各自到达后 80 ms，分片冷读，每片 12 KiB，每笔申请 48 KiB。两组共用同一个
+  物理出口。仅比较预取，按需取数、客户交付、计算吞吐、价格和收益均不在模型内。
+  单笔先检查 G1，准备位置已满时看 G2，前后项同刻时先核销到期项再做新决策。
+  无论批准几笔，都不能领取计算槽。被推迟的提前供数仍须在运行前另行取得完整数据。
+
+  出口在途上限 160 KiB，固定 16 KiB 保护前台和恢复，held_kib 在全窗一直占用。
+  按登记代次核销一笔才能取回其 48 KiB 位置。速率另算，净额 r=link−protect，
+  每毫秒给预取补充 r KiB，累积上限 48 KiB。r>0 初始 48，r=0 初始与此后均为 0。
+  一笔必须整付，核销、取消不能补回速率额度。根累计上限 root_kib 只扣不退。
+  提示失鲜时停止投机，时间不外推。对每笔依次检查提示、根余量、在途空间、速率
+  额度。以上任一不满足则不批准，不预占任何一项。全满足时由 Loom 提交一次意图，
+  Exec 独立复核当前许可、出口及速率。cancel_first 仅在第一笔发生批准时立即取消，
+  它仍占用至原退出时刻。全部退出按此合成轨迹提供停止和最后读者证据，无实际复制。
+  批准的退出时刻为到达时刻加 ceil(48/r)+52 毫秒，采用上轮整片搬入加同步尾部。
+  突发上限为单笔，同一物理出口连续两笔批准之间至少相隔 ceil(48/r) ms。
+  最终核销全部批准项。若任何计算槽被领取、根累计错误或出口未恢复，拒绝报告。
+
+报告
+  schema="tachy.token.window.v1"，synthetic=true，source="admission-replay"，
+  execution_allowed=false，resource_lease=false，inputs 原样为 token_window 的值。
+  仅再含 rows、totals 两项，均无额外字段。rows 按阶段排序，每个对象字段如下
+    phase 1 至 8，at_ms 到达时刻，group 为 G1 或 G2，room_kib、credit_kib、
+    budget_kib 分别为处理本笔前的在途可用空间、速率额度、根剩余额度。
+    outcome 依次为 stale、budget、space、rate、cancelled 或 admitted 之一，
+    release_ms 仅对 cancelled 或 admitted 给出核销时刻，其余为 null。
+    fresh 只指数据准备提示。即使失鲜，持有者仍可读本地出口与根预算实数。
+  totals 仅下列字段
+    grants 批准数含取消，cancelled 取消数，deferred=8−grants，
+    charged_kib=48×grants，peak_held_kib 为出口峰值含初始占用，
+    final_held_kib 等于初始占用，end_ms 为最后到达和所有退出时刻的最大值，
+    required_kib_s 为全部持续预取所需 KiB/s 向上取整 ceil(48000/gap_ms)，
+    available_kib_s 为 r×1000，rate_fit 为 48≤r×gap_ms。
+    最后三项只做给定到达与有效速率的必要条件核算。通过也可能因在途或根额度
+    不足而降级。数值均为非负整数，rate_fit 为布尔。
+
+验收
+  固定提交与旧样例逐项复跑。逐笔独立复算并比较网页、CLI、导出，除默认外，
+  复核速率恰好满足与差一点、长期平均满足但在途超限、取消、根不足、失鲜、
+  速率全部保护、多个出口有一处拒绝、提交前占用变化、重复核销与时钟回退。
+  缺字段、类型不符、错误原因、不守恒和改写来源的报告不可展示或导出。
+  不将本次离线回放归为生产测量、调度收益或实机比较。

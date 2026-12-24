@@ -1,0 +1,22 @@
+#page .desk-filters {padding:14px var(--pad);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.desk-filters #task-search {flex:1 1 210px}
+.desk-filters select {max-width:min(280px,100%)}
+#desk-form output,.check-time {font-size:13px;color:var(--muted)}
+#desk-form .fields {margin-bottom:14px}
+.run-line {padding:var(--pad);background:linear-gradient(white,#f8fafb)}
+.run-line>div {display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px}
+.run-line>div span {display:flex;flex-direction:column;font-size:12px;color:var(--muted)}
+.run-line>div b {color:var(--text);font-size:15px}
+.run-line svg {display:block;width:100%;margin-bottom:14px}
+.check-time {padding:12px var(--pad)}
+#event-position {display:block;width:100%;accent-color:var(--wine)}
+.help-block {min-width:0}
+.help-block p {line-height:1.8;margin:9px 0 14px;font-size:13.5px}
+.help-block .btn {font-size:13px}
+#page .help-block h3 {font-size:15px}
+@media(max-width:500px) {
+  #page .desk-filters {gap:8px}
+  #page .desk-filters select {flex:1}
+  #page .desk-filters #task-search {flex-basis:100%}
+  .run-line>div {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

@@ -1,6 +1,6 @@
 # Tachy Console 验证计划
 
-> 文内版本 **v0.4**（2026-12-20）。
+> 文内版本 **v0.5**（2026-12-23）。
 
 ## 核心原则
 
@@ -86,7 +86,7 @@
 
 ## C36–C41 增量验收
 
-沿用[联合计划 §11](https://github.com/tachyos/tachy-ecosystem/blob/main/docs/memo/AI_FACTORY_RUNTIME_ORCHESTRATION/JOINT_DEVELOPMENT_PLAN.md)的 CT-T01–12。两租户、三个项目使用同名对象与同一外部提交键，平台值班、租户管理员、项目操作员、审计员、服务账号和模型分别测试。对每个允许动作配一个仅改变授权范围、意图、时间或版本的拒绝样例。
+沿用[联合计划 §11](https://github.com/tachyos/tachy-ecosystem/blob/main/docs/memo/20261216_001_AI_FACTORY_RUNTIME_ORCHESTRATION/JOINT_DEVELOPMENT_PLAN.md)的 CT-T01–12。两租户、三个项目使用同名对象与同一外部提交键，平台值班、租户管理员、项目操作员、审计员、服务账号和模型分别测试。对每个允许动作配一个仅改变授权范围、意图、时间或版本的拒绝样例。
 
 | 环节 | 观察项 |
 |---|---|
@@ -98,6 +98,7 @@ C34 十一项先验条件须有独立证据，任何适用项缺证保持阻断�
 
 ## 更改记录
 
+- v0.5（2026-12-23）　更新工厂联合计划的链接。
 - v0.4（2026-12-20）：增加两租户三项目的查询、审批、隔离、失联和结果结算验证矩阵。
 
 - v0.3（2026-12-18）：加入 TachyInfer Provider 选择和推理框架准入验证门。
