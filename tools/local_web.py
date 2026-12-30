@@ -13,10 +13,15 @@ WEB_PORT = 7316
 
 def local_request(request) -> bool:
     """Allow a person to follow a link to the UI. Data reads and actions stay local."""
-    port = request.server.server_address[1]
+    bound_host, port = request.server.server_address[:2]
     h = request.headers
     host = h.get("Host", "")
-    if (len(h.get_all("Host", [])) != 1 or host not in (f"127.0.0.1:{port}", f"localhost:{port}")
+    # 服务器显式绑定到非回环地址（LAN 演示口径）时，接受该绑定地址本身作为
+    # Host——不放宽到任意 Host，Origin 仍须同源或缺失。
+    admitted = (f"127.0.0.1:{port}", f"localhost:{port}")
+    if bound_host not in ("", "0.0.0.0", "127.0.0.1", "localhost"):
+        admitted += (f"{bound_host}:{port}",)
+    if (len(h.get_all("Host", [])) != 1 or host not in admitted
             or h.get_all("Origin", []) not in ([], ["http://" + host])):
         return False
     site = h.get_all("Sec-Fetch-Site", [])

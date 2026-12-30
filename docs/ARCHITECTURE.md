@@ -93,48 +93,6 @@ CLI 的写操作必须通过 Console Command API，且只有在生产身份、�
 
 这些关联用于提出变更建议。节点配置由 Warp 及其 NodeAgent 执行，跨节点份额与阶段调度归 Loom。Console 不直接改驱动、绑定设备、选择推理端点或管理常驻进程。
 
-### 1.4 从一台机器追到一份服务（设计目标）
-
-同一集群保留两种相互关联的关系。物理关系展示机架、节点、设备、网卡和共享链路。业务关系展示工厂、模型版本、推理实例、阶段服务与 Run。两者通过带权限、期限与部署代次的 Cell 分配连接。四台或八台节点可构成一个 Cell，Cell 中可以部署一个或多个推理实例。变更映射不能改写历史任务归属。详见[集群对象及操作](CLUSTER_OPERATIONS_ARCHITECTURE.md)。
-
-- **工厂视角**将同一部署的全部成员画在一组内，按阶段展示可建组数、准备中、全部就绪、可接新请求、排空和隔离中的数量。可建组数按互不冲突的候选计算，注明是已知可行下界还是完整求解结果。服务已就绪但没有请求余量时，单列受限项。不同模型与阶段不相加为一个“算力”。
-- **任务视角**沿根任务展开尝试泳道。在同一时基并排显示等待计算槽、数据准备、最晚分片可见、实际执行、工具等待、恢复和发布。保留预约时刻和真实发生时刻。缺失项显示未知，时钟误差过大时不计算重叠。交互目标是从延迟最久的一次恢复定位当时阻塞的设备组、数据路径或权限。
-- **运营结果**在统一观察窗内对照整池获配 GPU·h、按期合格词元与完成的根任务。设备时间按物理份额与获配时间去重，任务明细作为归因，不重复加到总数。常驻、空闲、故障、排空与待核销均保留。取消和重试消耗资源，交付成功只计一次。
-
-以上是界面与事实需求。只有多机成员证明、真实使用和清理记录接通后，对应操作才可在生产视图中启用。只读回放与合成示例须显著标明。
-
-### 1.5 任务与工厂如何使用同一份事实（设计目标）
-
-先在服务端按授权范围和观察窗截取快照，标注来源修订、最后确认时间、覆盖缺口与历史回放状态。用带代次的成员关系把物理节点接到服务实例，再用阶段尝试把实例接到 Run。任务跨组恢复时保留两段各自的绑定，禁止按最新成员倒推历史。若上游未交付关联，显示“缺少归属证据”，不能把两个同名服务合并。
-
-- **可见范围先于聚合。** 从工厂跳到任务、从任务返回故障时刻，都保留项目、观察窗和快照修订。缺少物理拓扑权限时展示已授权的服务影响，隐藏其他租户、成员名和可推知其存在的数量。
-- **变更预览有有效期。** 排空前对照现有和变更后幸存的完整组、剩余阶段余量、待处置 Run 与不可确认动作。任一关键来源断档、变更范围漂移或成员换代时作废预览及关联审批，重新核对后再提交。
-- **事实恢复独立于页面刷新。** 已提交操作按原意图查询受理、执行、停发、待核实与回收进度。刷新页面不创建新命令。若没有可验证的接收方，界面只能展示演练或只读诊断。
-
-### 1.6 Token 工厂的经营视图（D-E41，设计目标）
-
-[运营工作台](TOKEN_FACTORY_OPERATIONS.md)优先连接已有工厂、任务和用量分析。生产、成本、价格、经营四类读模型按[生态核算口径](https://github.com/tachyos/tachy-ecosystem/blob/main/docs/TOKEN_FACTORY_ACCOUNTING.md)关联，经营数据由获准服务聚合。控制台不签发设备占用、结果发布或推理质量证明。
-
-- 生产投影按原业务键和时间窗合并交付，保留全部实际尝试。设备和数据投影按物理身份、代次与区间记录占用、可见、消费和清理。
-- 成本档案与价格版本分离。采购方费用先去重、分摊和核销，销售规则逐请求匹配后再汇总。外部参考、自定试算、合同应计、实际结算和回款均标明来源。
-- 经营服务异步按修订生成汇总及明细索引，查询先核权。涉及跨项目分摊的专用服务先验证全域授权，再按获准范围投影。查询客户端只获取必要字段。断点恢复不得重复交付或记账。
-- 写入通过[控制接口](CONTROL_API.md)保留预览、审批与实际生效结果。档案不可用只影响相关报表，不进入执行热路径。既有租户、原账预算和围栏继续生效。
-
-### 1.7 在同一次交付中解释六个问题（D-E42，设计目标）
-
-**Infer 提前理解计算，数据服务提前准备状态，Warp 提前准备执行环境，Loom 在真正需要做决定的时刻，完成尽可能少的决策。**
-
-Console 通过带权限的只读关联，把每一次调度能提前知道的条件与实际执行分开。按项目、部署代次、根请求、阶段尝试和时间窗互查。下列视图复用现有入口，允许缺项，不把演练推断写入生产事实。
-
-| 用户所在的位置 | 需要看懂的关系 | 如何核对 |
-|---|---|---|
-| [模型部署](MODEL_DEPLOYMENT_AND_PLAN_WORKBENCH.md) | 哪些计算可省、哪些数据无需生成、哪些状态可共享 | 以完整路径为参照画依赖图。可省与实际省分栏，私有区间、回退条件和失效原因可查 |
-| [集群与实例](CLUSTER_OPERATIONS_ARCHITECTURE.md) | 状态给谁用，目标设备具备哪些条件 | 从实例到阶段、成员和设备，沿边看准备、接收、同步与首次消费。任一必需端未证实时标出缺口 |
-| 任务追踪 | Loom 当时还剩哪些选择，为什么要等 | 对齐两端资源、排队、数据可见和首词元时刻。分开显示原目标与旁路目标、被过滤原因和实际中选。不泄露域外候选数量 |
-| [Token 运营](TOKEN_FACTORY_OPERATIONS.md) | 哪条执行路径在什么负载下更经济 | 按同一请求分布比较达标请求、获配设备小时合格产出和每百万合格输出完整成本。可点回失败、预热浪费和费用假设 |
-
-以[调度前的计算准备](https://github.com/tachyos/tachy-ecosystem/blob/main/docs/memo/20261223_002_COMPUTE_BEFORE_SCHEDULING/README.md)中的三种八卡布局验证实例计数。用先开工却晚出首词元的反例验证目标差异，用高负载反转验证不外推。管理员可在演练中切换布局、选择同一输入重放，生产变更仍走受控预览与审批。
-
 ## 2. 两条 API 路径
 
 ### 2.1 Query API
@@ -270,11 +228,7 @@ High、Critical 均由提议者之外的两位不同人类独立批准。跨租�
 
 ## 8. 实现边界
 
-v0.2 提交设计、Schema、默认提示词、Rust workspace 骨架和离线检查，并落档模型制品获取、部署计划、文本优先编排工作台和北大红视觉基线。当前已实现本机 PlanDraft/DeploymentPlan 确定性规划器、ArtifactManifest 控制面校验、本机 Ollama 小模型演示网关和无构建依赖的静态 UI 原型。尚未实现生产 Web UI、持久化 Console API、Cluster Registry、NodeAgent RPC、策略存储、身份接入、持久事件投影、隔离缓存、模型 Worker 或多租户部署。模型部署的对象、流程、API 和验收门见 [`MODEL_DEPLOYMENT_AND_PLAN_WORKBENCH.md`](MODEL_DEPLOYMENT_AND_PLAN_WORKBENCH.md)。集群运维对象、Profile/Image 边界和下一阶段服务化路线见 [`CLUSTER_OPERATIONS_ARCHITECTURE.md`](CLUSTER_OPERATIONS_ARCHITECTURE.md)。
-
-[四机管理入口](CLUSTER_MANAGEMENT.md)沿用同一份清单。浏览器、CLI 与导出共用管理快照。[本机只读核对程序](../tools/cell-report/src/main.rs)用有界输入调用 Infer、Warp 和 Loom 的库，核对物理资源、接入、部署、目标和请求尝试。程序不访问节点，不取得设备句柄，不发起路由或推理。仅在运营记录和追踪窗口的发布方、修订、采样时间及项目归属相符时展示任务明细。原始绑定和当前代次分开，数据按来源原时钟失效，未知保留到字段。
-
-管理端对照派发前记录和当前余量，核对接收回执、逐卡框架消费及客户交付。历史 Profile 独立保存同量实验，不能刷新实时状态。未显式指定 `--demo-db` 时保留完整的管理侧栏，演示引擎、样例和操作不参与上述判断。
+v0.2 提交设计、Schema、默认提示词、Rust workspace 骨架和离线检查，并落档模型制品获取、部署计划、文本优先编排工作台和北大红视觉基线。当前已实现本机 PlanDraft/DeploymentPlan 确定性规划器、ArtifactManifest 控制面校验、本机 Ollama 小模型演示网关和无构建依赖的静态 UI 原型。尚未实现生产 Web UI、持久化 Console API、Cluster Registry、NodeAgent RPC、策略存储、身份接入、事件投影、隔离缓存、模型 Worker 或多租户部署。模型部署的对象、流程、API 和验收门见 [`MODEL_DEPLOYMENT_AND_PLAN_WORKBENCH.md`](MODEL_DEPLOYMENT_AND_PLAN_WORKBENCH.md)。集群运维对象、Profile/Image 边界和下一阶段服务化路线见 [`CLUSTER_OPERATIONS_ARCHITECTURE.md`](CLUSTER_OPERATIONS_ARCHITECTURE.md)。
 
 ## TachyAware 运维视图
 
@@ -284,29 +238,55 @@ Console 的高风险命令仍需经过身份、租户、版本、幂等、审批
 
 性能比较必须先显示安全与正确性门状态，再比较 TTFT、TPOT、E2E、JCT、Data-Ready Latency、GPU 空转、复制字节、恢复流量、KV 命中、重算、回退、取消、能耗和写入磨损。
 
+### RouteView 只读投影
+
+Console service 的 `/v1/routing/routeviews` 只返回脱敏的 `RouteViewProjection`。 `state_class` 作为低敏状态身份原样投影，未知状态类只允许诊断展示并屏蔽 read/consume/release 动作。Console 仍不授予执行权限。
+投影保留 route epoch、member epoch digest、source revision、observed time、
+freshness、数据 owner、tier、decision、consistency、拒绝原因和动作权限，原始
+object reference 只保留摘要。
+
+投影的 authority 明确标记为 `reference-only`。Console 不解析 ring、不保存驻留
+索引、不决定 fallback，也不把 `execution.evidence` 解释为执行授权。缺少或过期
+的 RouteView 事实显示为 `unknown`、`partial` 或 `stale`，不能使用零值填充。
+当前接口使用合成投影，正式数据源接入和跨仓回放仍是后续验收项。
+
+`console-api::project_route_view` 是正式数据源接入时使用的脱敏适配函数。它
+只输出 tenant 和 object 的摘要，并在快照过期时把 freshness、consistency 和
+动作权限降为 stale/false。该函数不执行路由查询，也不把投影转换为授权。
+
+`CONFLICTING` 快照同样关闭 read、consume 和 release 动作位，并保留冲突状态供
+人工诊断。Console 不将冲突投影成 miss 或 fresh 命中。
+
 ## 9. 质量与多租户交付边界
 
 数据 Completion、执行回执、独立质量判定和工具结果分别展示。合格产出依赖最终输出、SLO 与任务断言，拒绝、取消、重算和预取消耗仍计入用量。抽样结果不能登记为逐条成功。共享池同时显示租户额度、已占用、预留、尚可分配和失联待核销，不能从观测推导新授权。
 
-7311 的参考接口尚未形成生产主体与持久租户链，7316 默认是操作员的本机管理工作区，显式传 `--demo-db PATH` 才加载演示网关。预检中的 `ok` 只反映接口响应，必须检查 `result`、全部适用项和 `performance_comparison_allowed`。当前明确阻断生产写入和性能判读。
+7311 的参考接口尚未形成生产主体与持久租户链，7316 是本机演示。预检中的 `ok` 只反映接口响应，必须检查 `result`、全部适用项和 `performance_comparison_allowed`。当前明确阻断生产写入和性能判读。
 
-## 10. 同一业务导航，两套来源
+## InferenceCellBundle 运维视图
 
-管理端 `ui/management` 和演示端 `ui/` 分别维护入口、路由、请求和样式。两端业务导航同名，用户切换后仍按原习惯查找模型、任务、工厂和审批。管理端以实际来源组织卡位、趋势、缺口、过滤、复核和本地草稿，演示端保留场景控制、样例步骤和回执库。没有用于在同一进程内切换模式的网页开关。浏览器的页签、项目和演练草稿不能决定后端数据源。
+Console 提供 Bundle registry、版本、签名、Provider、BackendVariant、RuntimeProfile、StateContract、StageGraph、CellBlueprint、CellActivation、环境能力、验证证据、排空和回滚状态的只读投影。它不能直接连接 Provider、GPU、Docker socket、KV 热路径或修改激活内的状态。
 
-管理机读取 `tachy.cluster.v1` 全量清单、六类节点与引擎诊断、离线压测和 `tachy.console.operations.v1`。同一集群、域、代次和具体对象须一致，接收端每个流绑定单一对象。计数、身份、布局、时效、时间顺序逐份核验。实时引擎窗口按模型与起止时间严格对齐，历史和客户端压测另列。未开始任务无产量，业务合格产量只取实报值。管理机故障不阻塞 vLLM、Connector、KV 数据服务或 Loom 在线决策。
+部署预检按契约、能力、租户、数据驻留、正确性、环境纪元、租约和 fencing 逐项给出阻断原因。UI 不添加模型名称分支，模型特化只来自已注册 Bundle 和各仓的验证结果。
 
-`7311` 默认保留健康、无写入校验与本机联合预检，缺失实际读模型时报不可用。`7316` 只在管理模式接受脱敏快照和草稿校验。演示模式仅读取演示 API 与指定 SQLite，另可单独调用已批准的本地小模型。前后端均不能通过环境变量、URL 或旧浏览器身份打开演示。文件路径的保管责任与正式服务的授权分开。详见[管理操作说明](CLUSTER_MANAGEMENT.md)。
+## 消息传递规范接缝
+
+Console 的公开 Query、Command、`tachyctl` 和审计出口继续使用 JSON。内部通过强类型 Control、Loom、Warp 和 Infer messages 获取 Bundle、Plan、Activation、RouteView、Completion 和 Evidence 的只读投影。大对象使用 BundleRef、PlanBundleRef、EvidenceRef 和分页读取，UI 不把 JSON gateway 变成推理执行依赖。
+
+Console 不直接连接 Provider、GPU、Docker socket、KV 热路径或私有 RPC。消息中的 tenant scope、schema revision、freshness、stale、environment epoch 和 fencing 只用于审计和预检，不能由 UI 生成新的执行授权。
 
 ## 更改记录
 
-- v0.24（2026-12-24）　说明六成员和计算 Cell 的只读接合、独立过期与授权尝试复核。
-- v0.23（2026-12-23）　分离管理与演示的来源、入口和动作，登记 vLLM 现场观测消费边界。
-- v0.22（2026-12-23）　按 D-E42 在模型、实例、任务和 Token 运营间关联六项判断和实际交付。
-- v0.21（2026-12-22）　明确四类读模型、授权分摊、版本化经营配置与执行路径边界。
-- v0.20（2026-12-22）　增加带来源的双视角关联和预览失效判据，区分可观测状态与可执行动作。
-- v0.19（2026-12-22）　增加完整副本与增量余量的运营口径，关联设备组、任务等待、用量与可验证交付。
+- v0.24（2026-12-24）：接入消息传递规范，固定 JSON public gateway、内部强类型事实和 Console 不进入推理热路径的边界。
+
+- v0.23（2026-12-24）：脱敏 RouteView 投影增加 schema v2 `state_class`，未知状态类保持只读诊断并屏蔽动作。
+
+- v0.22（2026-12-24）：加入 Bundle registry、CellActivation 和契约化预检的只读运维视图，固定 Console 不进入推理热路径。
+
 - v0.18（2026-12-21）：按 D-E40 增加常驻模型生产池的运营视图、节点与部署变更验证、有效产出核算和故障窗口对照实验。
+- v0.21（2026-12-24）：对表 TachyKV `CONFLICTING` 语义，冲突投影关闭所有动作权限并保留诊断状态。
+- v0.20（2026-12-24）：增加 `project_route_view` 脱敏适配，过期快照统一标记 stale 并关闭动作权限，保持 Console 只读。
+- v0.19（2026-12-24）：加入脱敏 RouteView 只读投影边界和 `/v1/routing/routeviews` 参考接口，明确来源、新鲜度和执行权限限制。
 - v0.17（2026-12-20）：按 D-E38、D-E39 说明跨组件运行视图、故障窗口内有效产出与产品公开边界。
 - v0.16（2026-12-20）：明确租户治理、执行权威、独立质量与控制接口预检的真实边界。
 

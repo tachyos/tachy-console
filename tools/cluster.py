@@ -27,6 +27,18 @@ def proposed(cluster, domain):
                          instances=[]))
 
 
+def proposed_l20_demo(cluster, domain):
+    """2026-12-30 演示形态（.237 双 L20 顶替未到位 GPU 机）：1×nodev 双 L20＋2×kvbox。"""
+    nodes = [dict(id="node237", role="nodev", weight=1, gpu_count=2,
+                  gpu_model="NVIDIA-L20", gpu_gb=46, pool_gib=None)]
+    nodes.extend(dict(id=n, role="kvbox", weight=1, gpu_count=0,
+                      gpu_model=None, gpu_gb=None, pool_gib=None) for n in ("dot33", "dot34"))
+    return validate(dict(schema="tachy.cluster.v1", cluster=cluster, domain=domain, generation=1,
+                         nodes=nodes, models=[dict(id="Qwen2.5-7B-Instruct", precision="BF16",
+                                                   weights_bytes=15236121088)],
+                         instances=[]))
+
+
 def assign(plan, args):
     allocations = []
     for value in args.cards:
@@ -80,7 +92,7 @@ def main(argv=None):
         if name != "init":
             p.add_argument("--cluster", action=Once, type=Path, required=True, metavar="PATH")
         else:
-            p.add_argument("--profile", action=Once, choices=("rtx6000d-4x8",), required=True)
+            p.add_argument("--profile", action=Once, choices=("rtx6000d-4x8", "l20-demo-236"), required=True)
             p.add_argument("--cluster", action=Once, required=True, metavar="ID")
             p.add_argument("--domain", action=Once, required=True)
         if name in ("init", "assign", "inventory"):
@@ -117,7 +129,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.action == "init":
-            plan = proposed(args.cluster, args.domain)
+            plan = (proposed_l20_demo if args.profile == "l20-demo-236" else proposed)(args.cluster, args.domain)
             save(args.output, plan)
         elif args.action == "receive":
             from management_import import receive

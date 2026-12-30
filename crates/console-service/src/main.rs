@@ -302,6 +302,21 @@ fn preflight(demo: bool) -> serde_json::Value {
     })
 }
 
+// Keep the management gate, reference data and response labels in sync.
+fn reference_read_model(path: &str) -> bool {
+    matches!(
+        path,
+        "/v1/cluster"
+            | "/v1/nodes"
+            | "/v1/providers"
+            | "/v1/bundles"
+            | "/v1/routing/decisions"
+            | "/v1/routing/routeviews"
+            | "/v1/completions"
+            | "/v1/audit-events"
+    )
+}
+
 fn handle(method: &str, path: &str, body: &[u8], demo: bool) -> (String, serde_json::Value) {
     if method == "GET" && path == "/healthz" {
         return (
@@ -309,30 +324,14 @@ fn handle(method: &str, path: &str, body: &[u8], demo: bool) -> (String, serde_j
             serde_json::json!({"ok":true,"service":"tachy-console","control_only":true,"port":7311}),
         );
     }
-    if !demo
-        && method == "GET"
-        && matches!(
-            path,
-            "/v1/cluster"
-                | "/v1/nodes"
-                | "/v1/providers"
-                | "/v1/routing/decisions"
-                | "/v1/completions"
-                | "/v1/audit-events"
-        )
-    {
+    let reference = method == "GET" && reference_read_model(path);
+    if !demo && reference {
         return (
             "503 Service Unavailable".into(),
             serde_json::json!({"ok":false,"mode":"management","error":"read_model_unavailable"}),
         );
     }
-    if method == "GET"
-        && (path == "/v1/cluster"
-            || path == "/v1/nodes"
-            || path == "/v1/providers"
-            || path == "/v1/routing/decisions"
-            || path == "/v1/completions")
-    {
+    if reference && path != "/v1/audit-events" {
         let projection = tachy_console_api::read_model::local_reference_projection(now_ms());
         let value = match path {
             "/v1/nodes" => {
@@ -341,14 +340,20 @@ fn handle(method: &str, path: &str, body: &[u8], demo: bool) -> (String, serde_j
             "/v1/providers" => {
                 serde_json::json!({"ok":true,"meta":projection.meta,"providers":projection.providers})
             }
+            "/v1/bundles" => {
+                serde_json::json!({"ok":true,"meta":projection.meta,"bundles":projection.bundles})
+            }
             "/v1/routing/decisions" => {
                 serde_json::json!({"ok":true,"meta":projection.meta,"route_decisions":projection.route_decisions})
+            }
+            "/v1/routing/routeviews" => {
+                serde_json::json!({"ok":true,"meta":projection.meta,"route_views":projection.route_views})
             }
             "/v1/completions" => {
                 serde_json::json!({"ok":true,"meta":projection.meta,"completions":projection.completions})
             }
             _ => {
-                serde_json::json!({"ok":true,"cluster_id":projection.cluster_id,"meta":projection.meta,"nodes":projection.nodes,"providers":projection.providers,"route_decisions":projection.route_decisions,"completions":projection.completions})
+                serde_json::json!({"ok":true,"cluster_id":projection.cluster_id,"meta":projection.meta,"nodes":projection.nodes,"providers":projection.providers,"route_decisions":projection.route_decisions,"route_views":projection.route_views,"completions":projection.completions})
             }
         };
         return ("200 OK".into(), value);
@@ -454,18 +459,7 @@ fn serve(
         }
     }
     let (status, mut value) = handle(&req.method, &req.path, &req.body, demo);
-    if demo
-        && req.method == "GET"
-        && matches!(
-            req.path.as_str(),
-            "/v1/cluster"
-                | "/v1/nodes"
-                | "/v1/providers"
-                | "/v1/routing/decisions"
-                | "/v1/completions"
-                | "/v1/audit-events"
-        )
-    {
+    if demo && req.method == "GET" && reference_read_model(&req.path) {
         // Keep the established operation-specific audit mode on the wire.
         if value.get("mode").is_some() {
             value["console_mode"] = serde_json::json!("demo");
@@ -681,6 +675,57 @@ mod tests {
         assert_eq!(policy["hot_path"], false);
     }
 
+    const REFERENCE_PATHS: [&str; 8] = [
+        "/v1/cluster",
+        "/v1/nodes",
+        "/v1/providers",
+        "/v1/bundles",
+        "/v1/routing/decisions",
+        "/v1/routing/routeviews",
+        "/v1/completions",
+        "/v1/audit-events",
+    ];
+
+    #[test]
+    fn management_never_serves_local_reference_data() {
+        for path in REFERENCE_PATHS {
+            let (status, value) = handle("GET", path, &[], false);
+            assert_eq!(status, "503 Service Unavailable", "{path}");
+            assert_eq!(
+                value,
+                serde_json::json!({
+                    "ok": false, "mode": "management", "error": "read_model_unavailable"
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn every_reference_response_on_the_wire_is_marked_as_demo() {
+        for path in REFERENCE_PATHS {
+            let request = HttpRequest {
+                method: "GET".into(),
+                path: path.into(),
+                body: vec![],
+                authorization: None,
+                host: "localhost".into(),
+                origin: None,
+                is_json: false,
+            };
+            let wire = String::from_utf8(serve(&request, None, 7311, true)).unwrap();
+            let (headers, body) = wire.split_once("\r\n\r\n").unwrap();
+            assert!(headers.starts_with("HTTP/1.1 200 OK"));
+            let value: serde_json::Value = serde_json::from_str(body).unwrap();
+            assert_eq!(value["meta"]["authority"], "reference-only", "{path}");
+            if path == "/v1/audit-events" {
+                assert_eq!(value["mode"], "reference-audit-projection");
+                assert_eq!(value["console_mode"], "demo");
+            } else {
+                assert_eq!(value["mode"], "demo", "{path}");
+            }
+        }
+    }
+
     #[test]
     fn demo_preflight_does_not_query_management_services() {
         let (_, value) = handle("GET", "/v1/preflight", &[], true);
@@ -706,5 +751,20 @@ mod tests {
         assert!(value["events"].as_array().unwrap().iter().all(|event| {
             event["state_written"] == false && event["authority"] == "reference-only"
         }));
+    }
+
+    #[test]
+    fn bundle_query_is_reference_only_and_contains_no_payload() {
+        let (status, value) = handle("GET", "/v1/bundles", &[], true);
+        assert_eq!(status, "200 OK");
+        assert_eq!(value["meta"]["authority"], "reference-only");
+        let bundles = value["bundles"].as_array().expect("bundle projection");
+        assert_eq!(bundles.len(), 1);
+        assert_eq!(bundles[0]["provider_type"], "deepinfer");
+        assert_eq!(bundles[0]["authority"], "reference-only");
+        let encoded = serde_json::to_string(&value).unwrap();
+        for forbidden in ["weights", "private_key", "gpu_pointer", "cuda_ipc"] {
+            assert!(!encoded.contains(forbidden));
+        }
     }
 }

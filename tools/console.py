@@ -23,9 +23,18 @@ def _path(value: str) -> str:
     return value
 
 
+def _host(value: str) -> str:
+    """回环名照旧；另接受显式 IPv4 字面量（LAN 演示绑定，bind 自限本机地址）。"""
+    import re
+    if value in ("localhost", "127.0.0.1") or re.fullmatch(
+            r"(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}", value):
+        return value
+    raise argparse.ArgumentTypeError("host 仅接受 localhost/127.0.0.1 或显式 IPv4 字面量。")
+
+
 def arguments(argv=None):
     parser = argparse.ArgumentParser(allow_abbrev=False, description="Tachy Console Web 默认打开集群管理。")
-    parser.add_argument("--host", action=_Once, choices=("localhost", "127.0.0.1"))
+    parser.add_argument("--host", action=_Once, type=_host)
     parser.add_argument("--port", action=_Once, choices=[str(local_web.WEB_PORT)])
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--cluster", action=_Once, type=_path, metavar="PATH", help="管理模式的集群清单")

@@ -155,8 +155,8 @@ def _pool(data, node):
     counts = data["stats"]
     exact(counts, "psw io_failures ndev shards pool_slots pool_used evictions gets puts hits misses pool_hit")
     require(integer(counts["shards"], 1, 64))
-    require(integer(counts["psw"]) and counts["psw"] in (137, 141))
-    require((type(counts["io_failures"]) is bool) if counts["psw"] == 141 else counts["io_failures"] is None)
+    require(integer(counts["psw"]) and counts["psw"] in (137, 141, 157))
+    require((type(counts["io_failures"]) is bool) if counts["psw"] >= 141 else counts["io_failures"] is None)
     require(all(integer(n, 0, counts["shards"] * (2**32 - 1)) for k,n in counts.items() if k != "io_failures"))
     require(1 <= counts["shards"] <= 64 and counts["ndev"] <= 64 and counts["pool_used"] <= counts["pool_slots"])
     require((node["role"] == "nodev") == (counts["ndev"] == 0), "backend")
